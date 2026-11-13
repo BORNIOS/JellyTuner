@@ -124,6 +124,25 @@ internal static class ProviderRegression
         var gone = ProviderCatalogService.Import(config, pluto, plutoChannels, ["5dcde437229eff00091b6c30"], null, new Dictionary<string, string> { ["5dcde437229eff00091b6c30"] = "ya-no-existe" });
         Check(gone.Existing == 1, "un canal ya importado no se vuelve a añadir aunque se pida como respaldo");
 
+        // Un canal del catálogo conserva su id y su guía: iptv-org solo aporta el país; y un tvg-id guardado como dirección interna se repara.
+        var fromCatalog = new ChannelEntry
+        {
+            Name = "Archivos Forenses",
+            TvgId = "5efb8c19b2678b000780d032",
+            LogoUrl = "https://images.pluto.tv/forenses.png",
+            Sources = [new ChannelSource { Url = ProviderUrl.Channel("pluto", "5efb8c19b2678b000780d032"), Type = ChannelEntry.FastType }]
+        };
+        Jellyfin.Plugin.JellyTV.Services.Identity.ChannelIdentityService.Apply(
+            fromCatalog,
+            new Jellyfin.Plugin.JellyTV.Services.Identity.IdentityCandidate { Name = "Archivos Forenses", IptvOrgId = "ArchivosForenses.us", Country = "US", LogoUrl = "https://i.imgur.com/x.png" },
+            overwriteLogo: true,
+            confirmed: false);
+        Check(fromCatalog.TvgId == "5efb8c19b2678b000780d032" && fromCatalog.Identity?.IptvOrgId is null && fromCatalog.Country == "US" && fromCatalog.LogoUrl == "https://images.pluto.tv/forenses.png",
+            "la identidad de iptv-org no cambia el tvg-id ni el logo de un canal del catálogo y le da el país");
+        var broken = new Jellyfin.Plugin.JellyTV.Configuration.PluginConfiguration();
+        broken.Channels.Add(new ChannelEntry { Name = "X", TvgId = ProviderUrl.Channel("pluto", "abc123"), Url = ProviderUrl.Channel("pluto", "abc123"), Type = ChannelEntry.FastType });
+        Check(Jellyfin.Plugin.JellyTV.Plugin.NormalizeChannels(broken, persist: false) && broken.Channels[0].TvgId == "abc123", "un tvg-id guardado como dirección interna vuelve a ser el id del proveedor");
+
         Console.WriteLine("PASS: proveedores FAST (Pluto, Plex, Tubi, Runtime) -> canales, guía XMLTV, direcciones internas e importación.");
     }
 

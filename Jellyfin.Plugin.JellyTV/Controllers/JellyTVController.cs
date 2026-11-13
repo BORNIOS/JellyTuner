@@ -968,6 +968,12 @@ public class JellyTVController : ControllerBase
                 Plugin.NormalizeChannels(P.Configuration, persist: false);
                 P.SaveConfiguration();
                 PluginLog.Info($"[PROVIDER] {provider.Name}: {imported} canal(es) importado(s), {backedUp} como respaldo, {existing} ya estaban{(guideAdded ? "; guía añadida" : string.Empty)}.");
+
+                // Los canales importados traen su guía del catálogo: se sincroniza ya, sin esperar a la próxima ronda.
+                if (!P.EpgFilter.IsRunning)
+                {
+                    _ = StartEpgSync();
+                }
             }
 
             return Ok(new { imported, existing, backedUp, guideAdded });
@@ -1554,6 +1560,22 @@ public class JellyTVController : ControllerBase
             return BadRequest(new { error = "url requerida" });
         }
 
+        // Una dirección de proveedor (jtv-provider://…) se comprueba igual que al reproducirla: resolviéndola a la real, con su token. El log
+        // muestra la interna, nunca la resuelta (lleva el token).
+        var shown = url;
+        if (ProviderUrl.IsProviderUrl(url))
+        {
+            try
+            {
+                url = (await P.Providers.ResolveAsync(url, ct).ConfigureAwait(false)).FinalUrl;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                PluginLog.Warn($"[CHECK] No se pudo resolver {shown}: {ex.Message}");
+                return Ok(new { alive = false, status = 0, bytes = 0, error = ex.Message });
+            }
+        }
+
         if (IsBlockedSourceUrl(url))
         {
             return BadRequest(new { error = "URL no permitida" });
@@ -1594,7 +1616,7 @@ public class JellyTVController : ControllerBase
             }
 
             var alive = response.IsSuccessStatusCode && bytes > 0;
-            PluginLog.Info($"[CHECK] {url} -> {(int)response.StatusCode} ({bytes} bytes) alive={alive}");
+            PluginLog.Info($"[CHECK] {shown} -> {(int)response.StatusCode} ({bytes} bytes) alive={alive}");
             return Ok(new { alive, status = (int)response.StatusCode, bytes });
         }
         catch (OperationCanceledException)
@@ -1603,7 +1625,7 @@ public class JellyTVController : ControllerBase
         }
         catch (Exception ex)
         {
-            PluginLog.Warn($"[CHECK] Error comprobando {url}: {ex.Message}");
+            PluginLog.Warn($"[CHECK] Error comprobando {shown}: {ex.Message}");
             return Ok(new { alive = false, status = 0, bytes = 0, error = ex.Message });
         }
     }

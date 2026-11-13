@@ -47,21 +47,23 @@ public sealed class ChannelIdentityService : IDisposable
     /// <param name="confirmed">Whether a person confirmed the identity.</param>
     public static void Apply(ChannelEntry channel, IdentityCandidate candidate, bool overwriteLogo, bool confirmed)
     {
+        // Un canal del catálogo ya tiene su id y su guía del proveedor: de iptv-org solo se toman el nombre, el país y el sitio web.
+        var fromProvider = channel.Sources.Any(static s => Providers.ProviderUrl.IsProviderUrl(s.Url));
         channel.Identity = new ChannelIdentity
         {
-            IptvOrgId = candidate.IptvOrgId,
+            IptvOrgId = fromProvider ? null : candidate.IptvOrgId,
             Name = candidate.Name,
             Country = candidate.Country,
             Website = candidate.Website,
             Confirmed = confirmed
         };
 
-        if (!string.IsNullOrWhiteSpace(candidate.LogoUrl) && (overwriteLogo || string.IsNullOrWhiteSpace(channel.LogoUrl)))
+        if (!fromProvider && !string.IsNullOrWhiteSpace(candidate.LogoUrl) && (overwriteLogo || string.IsNullOrWhiteSpace(channel.LogoUrl)))
         {
             channel.LogoUrl = candidate.LogoUrl;
         }
 
-        if (string.IsNullOrWhiteSpace(channel.TvgId) && !string.IsNullOrWhiteSpace(candidate.IptvOrgId))
+        if (!fromProvider && string.IsNullOrWhiteSpace(channel.TvgId) && !string.IsNullOrWhiteSpace(candidate.IptvOrgId))
         {
             channel.TvgId = candidate.IptvOrgId;
         }

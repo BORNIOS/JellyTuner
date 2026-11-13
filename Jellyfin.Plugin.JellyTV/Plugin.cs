@@ -438,6 +438,14 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         foreach (var ch in cfg.Channels)
         {
             ch.EnsureMigratedSources();
+
+            // El tvg-id de un canal del catálogo es el id del proveedor; si quedó guardada la dirección interna nunca emparejaría con la guía.
+            if (Services.Providers.ProviderUrl.TryParseChannel(ch.TvgId, out _, out var providerChannelId))
+            {
+                ch.TvgId = providerChannelId;
+                changed = true;
+            }
+
             var valid = ch.Sources.Where(s => !string.IsNullOrWhiteSpace(s.Url)).ToList();
             if (valid.Count != ch.Sources.Count)
             {

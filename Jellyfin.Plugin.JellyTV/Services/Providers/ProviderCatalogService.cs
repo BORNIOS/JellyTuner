@@ -147,7 +147,7 @@ internal sealed class ProviderCatalogService
         }
 
         var guideUrl = ProviderUrl.Guide(provider.Id);
-        var guideAdded = imported > 0 && !config.EpgSources.Any(s => string.Equals(s.Url, guideUrl, StringComparison.Ordinal));
+        var guideAdded = imported + backedUp > 0 && !config.EpgSources.Any(s => string.Equals(s.Url, guideUrl, StringComparison.Ordinal));
         if (guideAdded)
         {
             config.EpgSources.Add(new EpgSource { Name = provider.Name + " (JellyTV)", Url = guideUrl, IsEnabled = true });
