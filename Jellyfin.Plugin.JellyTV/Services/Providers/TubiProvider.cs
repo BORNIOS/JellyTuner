@@ -94,23 +94,24 @@ internal sealed class TubiProvider : IChannelProvider
 
         using var document = JsonDocument.Parse(script);
         var containers = ProviderJson.Obj(ProviderJson.Obj(document.RootElement, "epg"), "contentIdsByContainer");
-        if (containers.ValueKind != JsonValueKind.Object)
-        {
-            return groups;
-        }
 
-        foreach (var container in containers.EnumerateObject().Where(static c => c.Value.ValueKind == JsonValueKind.Array))
+        // Antes un objeto con una lista de categorías por contenedor; desde noviembre de 2026 directamente la lista de categorías.
+        IEnumerable<JsonElement> categories = containers.ValueKind switch
         {
-            foreach (var category in container.Value.EnumerateArray())
+            JsonValueKind.Object => containers.EnumerateObject().Where(static c => c.Value.ValueKind == JsonValueKind.Array).SelectMany(static c => c.Value.EnumerateArray()),
+            JsonValueKind.Array => containers.EnumerateArray(),
+            _ => []
+        };
+
+        foreach (var category in categories)
+        {
+            var name = ProviderJson.Str(category, "name") ?? "Otros";
+            foreach (var content in ProviderJson.Items(category, "contents"))
             {
-                var name = ProviderJson.Str(category, "name") ?? "Otros";
-                foreach (var content in ProviderJson.Items(category, "contents"))
+                var id = content.ValueKind == JsonValueKind.Number ? content.GetRawText() : content.GetString();
+                if (!string.IsNullOrWhiteSpace(id))
                 {
-                    var id = content.ValueKind == JsonValueKind.Number ? content.GetRawText() : content.GetString();
-                    if (!string.IsNullOrWhiteSpace(id))
-                    {
-                        groups.TryAdd(id, name);
-                    }
+                    groups.TryAdd(id, name);
                 }
             }
         }

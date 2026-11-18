@@ -20,7 +20,9 @@ internal static class EpgIconValidator
 {
     private const int ProbeBytes = 65536;
 
-    private static readonly TimeSpan GoodTtl = TimeSpan.FromHours(12);
+    // La sincronización es diaria: con 12 h cada pasada volvía a comprobar todas las imágenes (4,5 min en producción). Las
+    // de los proveedores no cambian de dirección; una que muere se detecta a los 3 días como mucho.
+    private static readonly TimeSpan GoodTtl = TimeSpan.FromDays(3);
     private static readonly TimeSpan BadTtl = TimeSpan.FromHours(1);
     private static readonly ConcurrentDictionary<string, (bool Ok, int Width, int Height, DateTime At)> Cache = new(StringComparer.Ordinal);
     private static readonly Regex IconSrc = new("<icon\\b[^>]*\\bsrc=\"([^\"]+)\"", RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200));
@@ -62,7 +64,7 @@ internal static class EpgIconValidator
 
         await Parallel.ForEachAsync(
             urls,
-            new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct },
+            new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = ct },
             async (url, token) => await ProbeAsync(url, client, token).ConfigureAwait(false)).ConfigureAwait(false);
 
         var removed = 0;
@@ -160,12 +162,15 @@ internal static class EpgIconValidator
                 var buffer = new byte[ProbeBytes];
                 var read = 0;
                 int n;
+                // Las dimensiones están en la cabecera: se deja de leer en cuanto aparecen.
                 while (read < buffer.Length && (n = await body.ReadAsync(buffer.AsMemory(read), timeout.Token).ConfigureAwait(false)) > 0)
                 {
                     read += n;
+                    if (ImageSize.TryRead(buffer.AsSpan(0, read), out width, out height))
+                    {
+                        break;
+                    }
                 }
-
-                ImageSize.TryRead(buffer.AsSpan(0, read), out width, out height);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException)
