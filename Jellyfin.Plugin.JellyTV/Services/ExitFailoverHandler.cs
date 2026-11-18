@@ -36,7 +36,7 @@ internal sealed class ExitFailoverHandler : HttpMessageHandler
         var candidates = _pool.GetCandidates(_country, _stickyKey);
         if (candidates.Count == 0)
         {
-            throw new HttpRequestException($"No hay un proxy disponible para la salida {_country}.", null, HttpStatusCode.BadGateway);
+            throw new ExitUnavailableException($"No hay un proxy disponible para la salida {_country}.", null);
         }
 
         Exception? last = null;
@@ -69,6 +69,6 @@ internal sealed class ExitFailoverHandler : HttpMessageHandler
             }
         }
 
-        throw new HttpRequestException($"Ningún proxy de la salida {_country} respondió.", last, HttpStatusCode.BadGateway);
+        throw new ExitUnavailableException($"Ningún proxy de la salida {_country} respondió.", last);
     }
 }

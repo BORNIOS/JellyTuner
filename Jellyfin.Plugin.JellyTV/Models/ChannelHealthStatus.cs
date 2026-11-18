@@ -37,4 +37,10 @@ public class ChannelHealthStatus
 
     /// <summary>Gets or sets type of stream detected: "hls" or "mpeg2ts" or "unknown".</summary>
     public string StreamType { get; set; } = "unknown";
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the source could not be reached because its exit proxy failed: the result
+    /// says nothing about the channel, so it must not mark it dead.
+    /// </summary>
+    public bool ExitUnavailable { get; set; }
 }

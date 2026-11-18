@@ -304,7 +304,7 @@ public sealed class PostgresSchemaStore : IJellyTvStore
             var rows = JsonSerializer.Serialize(chunk.Select(static entry => new { key = entry.Key, expires_at = entry.ExpiresAt }));
             Execute(
                 "INSERT INTO tmdb_negative (normalized_title, expires_at) SELECT key, expires_at FROM jsonb_to_recordset(CAST(@rows AS jsonb)) AS x(key text, expires_at timestamptz) " +
-                "ON CONFLICT (normalized_title) DO UPDATE SET attempts = tmdb_negative.attempts + 1, expires_at = EXCLUDED.expires_at, updated_at = now()",
+                "ON CONFLICT (normalized_title) DO UPDATE SET attempts = (SELECT attempts FROM tmdb_negative WHERE normalized_title = EXCLUDED.normalized_title) + 1, expires_at = EXCLUDED.expires_at, updated_at = now()",
                 Param("rows", rows));
             Execute("DELETE FROM tmdb_cache WHERE normalized_title IN (SELECT key FROM jsonb_to_recordset(CAST(@rows AS jsonb)) AS x(key text))", Param("rows", rows));
         }

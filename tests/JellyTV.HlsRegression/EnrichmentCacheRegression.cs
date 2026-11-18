@@ -49,6 +49,43 @@ internal static class EnrichmentCacheRegression
         }
 
         Console.WriteLine("PASS: caché de enriquecimiento entre sincronizaciones (JSON de metadatos, vigencia, reemplazo y limpieza).");
+        CheckPluginSqlContract();
+    }
+
+    // El proveedor PostgreSQL rechaza en ejecución todo identificador calificado ("tabla.columna") salvo EXCLUDED.: un fallo
+    // así solo aparecía en el log de producción. Se aplica la misma regla a cada literal SQL del almacén.
+    private static void CheckPluginSqlContract()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Jellyfin.Plugin.JellyTV", "Services", "Storage", "PostgresSchemaStore.cs")))
+        {
+            dir = dir.Parent;
+        }
+
+        if (dir is null)
+        {
+            Console.WriteLine("SKIP: contrato SQL (no se encontró el código fuente).");
+            return;
+        }
+
+        var source = File.ReadAllText(Path.Combine(dir.FullName, "Jellyfin.Plugin.JellyTV", "Services", "Storage", "PostgresSchemaStore.cs"));
+        var qualified = new System.Text.RegularExpressions.Regex("(?:\\\"[A-Za-z_][A-Za-z0-9_]*\\\"|[A-Za-z_][A-Za-z0-9_]*)\\s*\\.");
+        var excluded = new System.Text.RegularExpressions.Regex("\\bexcluded\\s*\\.", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var checkedCount = 0;
+        foreach (System.Text.RegularExpressions.Match literal in System.Text.RegularExpressions.Regex.Matches(source, "\\$?\"((?:[^\"\\\\]|\\\\.)*)\""))
+        {
+            var sql = literal.Groups[1].Value;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(sql, "\\b(INSERT INTO|DELETE FROM|UPDATE SET|SELECT .* FROM)\\b"))
+            {
+                continue;
+            }
+
+            checkedCount++;
+            Check(!qualified.IsMatch(excluded.Replace(sql, string.Empty)), "SQL con identificador calificado (el proveedor lo rechaza): " + sql);
+        }
+
+        Check(checkedCount > 10, "el contrato SQL revisó muy pocas sentencias (" + checkedCount + ")");
+        Console.WriteLine($"PASS: contrato SQL del esquema privado ({checkedCount} sentencias sin identificadores calificados).");
     }
 
     private static void Check(bool condition, string message)

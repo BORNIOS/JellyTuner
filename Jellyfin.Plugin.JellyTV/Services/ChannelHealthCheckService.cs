@@ -133,7 +133,7 @@ public class ChannelHealthCheckService
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                status = new ChannelHealthStatus { ChannelName = channelName, CheckedAt = DateTimeOffset.UtcNow, ErrorMessage = ex.Message };
+                status = new ChannelHealthStatus { ChannelName = channelName, CheckedAt = DateTimeOffset.UtcNow, ErrorMessage = ex.Message, ExitUnavailable = ex is ExitUnavailableException };
             }
 
             status.ChannelUrl = channelUrl;
@@ -196,7 +196,7 @@ public class ChannelHealthCheckService
     private async Task<ChannelHealthStatus> QuickCheckWithRetryAsync(string channelName, string channelUrl, string? exitCountry, CancellationToken ct)
     {
         var result = await QuickHttpCheckAsync(channelName, channelUrl, exitCountry, ct).ConfigureAwait(false);
-        var transient = !result.IsAlive && (result.HttpStatus == 0 || result.HttpStatus == 429 || result.HttpStatus >= 500);
+        var transient = !result.IsAlive && !result.ExitUnavailable && (result.HttpStatus == 0 || result.HttpStatus == 429 || result.HttpStatus >= 500);
         if (!transient)
         {
             return result;
@@ -241,6 +241,11 @@ public class ChannelHealthCheckService
         catch (OperationCanceledException)
         {
             result.ErrorMessage = $"Timeout ({QuickCheckTimeoutSeconds}s)";
+        }
+        catch (ExitUnavailableException ex)
+        {
+            result.ErrorMessage = ex.Message;
+            result.ExitUnavailable = true;
         }
         catch (Exception ex)
         {
@@ -450,7 +455,15 @@ public class ChannelHealthCheckService
             results.AddRange(await CheckSourceChannelsAsync(label, toForce, true, ct).ConfigureAwait(false));
         }
 
+        // Si el proxy de la salida falló no se sabe nada del canal: no cuenta como resultado (no se apaga ni se marca caído).
+        var proxyFailures = results.Where(static r => r.ExitUnavailable).ToList();
+        if (proxyFailures.Count > 0)
+        {
+            PluginLog.Warn($"[HEALTH] {label}: {proxyFailures.Count} fuente(s) sin comprobar porque su proxy de salida no respondió ({proxyFailures[0].ErrorMessage}); conservan su estado.");
+        }
+
         var resultByUrl = results
+            .Where(static r => !r.ExitUnavailable)
             .GroupBy(r => r.ChannelUrl, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
