@@ -64,6 +64,24 @@ internal static class AutoGuideRegression
         }
 
         Console.WriteLine("PASS automatic guide (iptv-epg.org) pairs Win Sports + despite the country prefix");
+
+        // El prefijo también dice el país: "AT - Cartoonito" (alemán) no es el Cartoonito de México.
+        var austria = EpgChannelMatcher.Match([new EpgTarget("jtv:x", "Cartoonito", null, "MX")], [new EpgSourceChannel("Cartoonito.at", ["AT - Cartoonito"])]);
+        if (austria.Count != 0)
+        {
+            throw new InvalidOperationException("automatic guide paired a Mexican channel with the Austrian feed");
+        }
+
+        // Una guía fiable que cubre un día manda sobre una por nombre que cubre más días.
+        var now = DateTimeOffset.UtcNow;
+        List<GuideItem> Hours(int count) => Enumerable.Range(0, count).Select(h => new GuideItem(now.AddHours(h), now.AddHours(h + 1), $"<programme><title>P{h}</title></programme>", true)).ToList();
+        var merge = EpgMerger.Merge([new GuideCandidate("byname", "Otra", "nombre", false, Hours(160)), new GuideCandidate("byid", "Propia", "tvg-id", false, Hours(30))], now);
+        if (merge.Primary?.SourceId != "byid" || merge.Contributed["byname"] == 0)
+        {
+            throw new InvalidOperationException("a name-matched guide became primary over a reliable one");
+        }
+
+        Console.WriteLine("PASS automatic guide: country prefix blocks foreign feeds and a name match only fills gaps");
     }
 }
 

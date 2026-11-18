@@ -32,19 +32,26 @@ internal static class EpgMerger
             return 0;
         }
 
-        // Horas realmente cubiertas de la próxima semana (no el último programa, que podría estar solo y lejos).
+        var coverage = Math.Min(CoveredHours(candidate, now), 168) / 168.0;
+        var volume = Math.Min(candidate.Items.Count, 200) / 200.0;
+        var rich = candidate.Items.Count(static i => i.HasDescription) / (double)candidate.Items.Count;
+        var method = IsReliable(candidate) ? 1.0 : 0.85;
+        return (0.55 * coverage) + (0.15 * volume) + (0.2 * rich) + (0.1 * method) + (candidate.IsOwn ? 0.15 : 0);
+    }
+
+    // Emparejada por id, por la fuente del proveedor o declarada por el usuario: es seguro que es este canal.
+    private static bool IsReliable(GuideCandidate candidate) => candidate.Method is "tvg-id" or "propia" or "proveedor";
+
+    // Horas realmente cubiertas de la próxima semana (no el último programa, que podría estar solo y lejos).
+    private static double CoveredHours(GuideCandidate candidate, DateTimeOffset now)
+    {
         var horizon = now.AddHours(168);
-        var coveredHours = candidate.Items.Sum(i =>
+        return candidate.Items.Sum(i =>
         {
             var from = i.Start > now ? i.Start : now;
             var to = i.Stop < horizon ? i.Stop : horizon;
             return Math.Max(0, (to - from).TotalHours);
         });
-        var coverage = Math.Min(coveredHours, 168) / 168.0;
-        var volume = Math.Min(candidate.Items.Count, 200) / 200.0;
-        var rich = candidate.Items.Count(static i => i.HasDescription) / (double)candidate.Items.Count;
-        var method = candidate.Method is "tvg-id" or "propia" or "proveedor" ? 1.0 : 0.85;
-        return (0.55 * coverage) + (0.15 * volume) + (0.2 * rich) + (0.1 * method) + (candidate.IsOwn ? 0.15 : 0);
     }
 
     /// <summary>
@@ -56,7 +63,14 @@ internal static class EpgMerger
     internal static GuideMergeResult Merge(IReadOnlyList<GuideCandidate> candidates, DateTimeOffset now)
     {
         var scores = candidates.ToDictionary(static c => c.SourceId, c => Score(c, now), StringComparer.Ordinal);
-        var ranked = candidates.Where(static c => c.Items.Count > 0).OrderByDescending(c => scores[c.SourceId]).ToList();
+        // Una guía emparejada solo por nombre puede ser la de otro país u otro idioma ("AT - Cartoonito" en alemán): mientras haya
+        // una fiable que cubra un día, la de nombre solo rellena huecos aunque cubra más días.
+        var reliableDay = candidates.Any(c => IsReliable(c) && CoveredHours(c, now) >= 24);
+        var ranked = candidates
+            .Where(static c => c.Items.Count > 0)
+            .OrderBy(c => reliableDay && !IsReliable(c) ? 1 : 0)
+            .ThenByDescending(c => scores[c.SourceId])
+            .ToList();
         var contributed = new Dictionary<string, int>(StringComparer.Ordinal);
         if (ranked.Count == 0)
         {

@@ -23,6 +23,8 @@ internal static class EpgChannelMatcher
     {
         "MX", "US", "UY", "AR", "CO", "CL", "PE", "VE", "EC", "BO", "PY", "CR", "PA", "DO", "GT", "HN", "SV", "NI", "CU", "PR", "ES", "PT",
         "BR", "GB", "UK", "FR", "DE", "IT", "RU", "CN", "JP", "KR", "IN", "TR", "QA", "AE", "CA", "AU",
+        "AT", "CH", "BE", "NL", "LU", "IE", "PL", "CZ", "SK", "HU", "RO", "BG", "GR", "HR", "RS", "SI", "BA", "ME", "MK", "AL", "SE", "NO",
+        "DK", "FI", "IS", "LT", "LV", "EE", "UA", "BY", "GE", "AM", "IL", "ZA", "NZ", "SG", "MY", "TH", "ID", "PH", "HK", "TW", "VN", "JM", "TT", "BS", "MT",
     };
 
     /// <summary>
@@ -50,11 +52,22 @@ internal static class EpgChannelMatcher
         return KnownCountries.Contains(suffix) ? suffix.ToUpperInvariant() : null;
     }
 
+    /// <summary>
+    /// País que iptv-epg.org antepone al nombre ("AT - Cartoonito" es Austria).
+    /// </summary>
+    /// <param name="name">Nombre del canal en la fuente.</param>
+    /// <returns>Código de país en mayúsculas, o null.</returns>
+    internal static string? CountryFromName(string name)
+        => name.Length > 5 && char.IsAsciiLetterUpper(name[0]) && char.IsAsciiLetterUpper(name[1]) && name.AsSpan(2).StartsWith(" - ", StringComparison.Ordinal)
+            ? name[..2]
+            : null;
+
     // "Canal TUDN (México)" también es "Canal TUDN" y su paréntesis es otro nombre posible: las guías públicas añaden país o emisora entre paréntesis.
     private static IEnumerable<string> NameVariants(string name)
     {
-        // iptv-epg.org antepone el país ("CO - Win Sports+"): ese "co" contaba como palabra y dejaba la similitud bajo el umbral.
-        if (name.Length > 5 && char.IsAsciiLetterUpper(name[0]) && char.IsAsciiLetterUpper(name[1]) && name.AsSpan(2).StartsWith(" - ", StringComparison.Ordinal))
+        // El prefijo de país ("CO - Win Sports+") no es parte del nombre: contaba como palabra y dejaba la similitud bajo el umbral.
+        // Ese país sí cuenta al emparejar (ver Match).
+        if (CountryFromName(name) is not null)
         {
             name = name[5..].Trim();
         }
@@ -128,7 +141,7 @@ internal static class EpgChannelMatcher
             foreach (var source in sourceChannels.Where(s => !result.ContainsKey(s.Id)))
             {
                 // Con país conocido en ambos lados, "Univision" de la guía de EE. UU. no es el de la de México.
-                if (!CountriesCompatible(target.Country, source.Country))
+                if (!CountriesCompatible(target.Country, source.Country ?? source.Names.Select(CountryFromName).FirstOrDefault(static c => c is not null)))
                 {
                     continue;
                 }
