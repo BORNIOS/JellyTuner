@@ -537,6 +537,11 @@ public sealed class PostgresSchemaStore : IJellyTvStore
             Param("rows", sourceRows));
         Execute(
             "DELETE FROM source_status WHERE source_id NOT IN (SELECT source_id FROM channel_source)");
+
+        // A source whose URL changed gets a new id: drop the active pointer to the old one instead of leaving it
+        // dangling (the next health check picks the live source again).
+        Execute(
+            "DELETE FROM channel_active_source WHERE source_id NOT IN (SELECT source_id FROM channel_source)");
     }
 
     private void SaveProxies(IReadOnlyList<ProxyEntry> proxies)

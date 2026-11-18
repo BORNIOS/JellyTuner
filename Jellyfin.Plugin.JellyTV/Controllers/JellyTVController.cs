@@ -106,6 +106,18 @@ public class JellyTVController : ControllerBase
             // Mantener el archivo tuner.m3u fresco en disco (el endpoint HTTP lo regenera con su host).
             RefreshPersistedTunerM3u();
             PluginLog.Info("[CONFIG] Configuración guardada correctamente.");
+
+            // Una fuente nueva o editada quedaba en "–" hasta la siguiente pasada programada: se revisan ya
+            // solo los canales encendidos con alguna fuente nunca comprobada.
+            var neverChecked = live.Channels
+                .Where(channel => channel.IsEnabled && channel.Sources.Any(source => source.IsEnabled && source.IsAlive is null && !string.IsNullOrWhiteSpace(source.Url)))
+                .ToList();
+            var healthCheck = plugin.ChannelHealthCheck;
+            if (neverChecked.Count > 0 && healthCheck is not null && !healthCheck.IsRunning)
+            {
+                RunHealthCheckInBackground("post-save", neverChecked, false, live, healthCheck);
+            }
+
             return Ok(new { saved = true });
         }
         catch (Exception ex)
@@ -1207,39 +1219,7 @@ public class JellyTVController : ControllerBase
                 return Conflict(new { error = "Ya hay una revisión de salud en curso" });
             }
 
-            // Execute in background
-            _ = Task.Run(
-                async () =>
-                {
-                    var before = channels.ToDictionary(
-                        channel => channel.Id,
-                        channel => (Enabled: channel.IsEnabled, AutoDisabled: channel.AutoDisabled),
-                        StringComparer.Ordinal);
-
-                    await healthCheck.CheckConfiguredChannelsAsync("manual", channels, true, CancellationToken.None).ConfigureAwait(false);
-
-                    try
-                    {
-                        Plugin.Instance?.SaveConfiguration();
-                    }
-                    catch
-                    {
-                    }
-
-                    // El health check puede re-habilitar canales AutoDisabled: el archivo y la guía
-                    // de Jellyfin deben reflejarlo de inmediato o el canal "vivo" no aparece en Live TV.
-                    RefreshPersistedTunerM3u();
-                    var changed = channels.Any(channel =>
-                        before.TryGetValue(channel.Id, out var previous)
-                        && (previous.Enabled != channel.IsEnabled || previous.AutoDisabled != channel.AutoDisabled));
-                    if (changed && config.AutoRefreshGuideOnChange && _taskManager is not null)
-                    {
-                        PluginLog.Info("[HEALTH-CHECK] Cambios de estado detectados; encolando Refresh Guide de Jellyfin.");
-                        GuideRefresh.Queue(_taskManager);
-                    }
-                },
-                CancellationToken.None);
-
+            RunHealthCheckInBackground("manual", channels, true, config, healthCheck);
             return Ok(new { message = "Health check started in background", channelsCount = channels.Count });
         }
         catch (Exception ex)
@@ -1247,6 +1227,41 @@ public class JellyTVController : ControllerBase
             PluginLog.Error("[HEALTH-CHECK] Error starting health check", ex);
             return StatusCode(500, new { error = ex.Message });
         }
+    }
+
+    private void RunHealthCheckInBackground(string label, IReadOnlyList<ChannelEntry> channels, bool force, PluginConfiguration config, ChannelHealthCheckService healthCheck)
+    {
+        _ = Task.Run(
+            async () =>
+            {
+                var before = channels.ToDictionary(
+                    channel => channel.Id,
+                    channel => (Enabled: channel.IsEnabled, AutoDisabled: channel.AutoDisabled),
+                    StringComparer.Ordinal);
+
+                try
+                {
+                    await healthCheck.CheckConfiguredChannelsAsync(label, channels, force, CancellationToken.None).ConfigureAwait(false);
+                    Plugin.Instance?.SaveConfiguration();
+                }
+                catch (Exception ex)
+                {
+                    PluginLog.Error($"[HEALTH-CHECK] La revisión {label} falló", ex);
+                }
+
+                // El health check puede re-habilitar canales AutoDisabled: el archivo y la guía
+                // de Jellyfin deben reflejarlo de inmediato o el canal "vivo" no aparece en Live TV.
+                RefreshPersistedTunerM3u();
+                var changed = channels.Any(channel =>
+                    before.TryGetValue(channel.Id, out var previous)
+                    && (previous.Enabled != channel.IsEnabled || previous.AutoDisabled != channel.AutoDisabled));
+                if (changed && config.AutoRefreshGuideOnChange && _taskManager is not null)
+                {
+                    PluginLog.Info("[HEALTH-CHECK] Cambios de estado detectados; encolando Refresh Guide de Jellyfin.");
+                    GuideRefresh.Queue(_taskManager);
+                }
+            },
+            CancellationToken.None);
     }
 
     /// <summary>Avance de la revisión de salud en curso (o de la última terminada).</summary>

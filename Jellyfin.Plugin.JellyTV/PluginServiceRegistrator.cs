@@ -25,6 +25,9 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IScheduledTask, ChannelHealthCheckTask>();
         serviceCollection.AddSingleton<IScheduledTask, SourceSyncTask>();
 
+        // Una lista de disparadores vacía guardada por Jellyfin dejaba el health check sin correr nunca.
+        serviceCollection.AddHostedService<HealthScheduleGuard>();
+
         // Ruta nativa: JellyTVLiveTvService se registra siempre, pero solo publica canales cuando
         // LiveTvMode = "Native". En modo "M3u" devuelve una lista vacía, así que nunca duplica los
         // canales del tuner M3U. La EPG nativa sale de GetProgramsAsync (epg.xml local).
