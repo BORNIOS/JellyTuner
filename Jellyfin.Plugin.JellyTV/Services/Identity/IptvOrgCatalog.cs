@@ -84,6 +84,26 @@ internal sealed class IptvOrgCatalog : IDisposable
         return index is not null && index.ById.TryGetValue(id.Split('@')[0].Trim(), out var channel) ? channel : null;
     }
 
+    /// <summary>
+    /// The channels the database links with the TCC (Uruguay) guide.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>TCC channel id → iptv-org id (empty when the database is unavailable).</returns>
+    internal async Task<IReadOnlyDictionary<string, string>> TccIdsAsync(CancellationToken ct)
+    {
+        var index = await GetIndexAsync(ct).ConfigureAwait(false);
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var channel in index?.ById.Values ?? Enumerable.Empty<IptvOrgChannel>())
+        {
+            if (channel.Tcc is { Length: > 0 } siteId)
+            {
+                result.TryAdd(siteId, channel.Id);
+            }
+        }
+
+        return result;
+    }
+
     private static string? Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString() : null;
 
@@ -196,15 +216,26 @@ internal sealed class IptvOrgCatalog : IDisposable
 
         // Qué canales tienen página de canal en GatoTV (la única web de guías que el plugin sabe leer por sí mismo).
         var gatoTv = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var tcc = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         using (var guidesDoc = await GetJsonAsync(client, GuidesUrl, ct).ConfigureAwait(false))
         {
             foreach (var g in guidesDoc.RootElement.EnumerateArray())
             {
                 var channel = Str(g, "channel");
                 var siteId = Str(g, "site_id");
-                if (channel is not null && siteId is not null && string.Equals(Str(g, "site"), "gatotv.com", StringComparison.OrdinalIgnoreCase))
+                if (channel is null || siteId is null)
+                {
+                    continue;
+                }
+
+                var site = Str(g, "site");
+                if (string.Equals(site, "gatotv.com", StringComparison.OrdinalIgnoreCase))
                 {
                     gatoTv.TryAdd(channel, siteId);
+                }
+                else if (string.Equals(site, "programacion.tcc.com.uy", StringComparison.OrdinalIgnoreCase))
+                {
+                    tcc.TryAdd(channel, siteId);
                 }
             }
         }
@@ -230,7 +261,7 @@ internal sealed class IptvOrgCatalog : IDisposable
             var alts = e.TryGetProperty("alt_names", out var a) && a.ValueKind == JsonValueKind.Array
                 ? a.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToArray()
                 : [];
-            result.Add(new IptvOrgChannel(id, name, alts, Str(e, "country"), Str(e, "website"), bestLogo.TryGetValue(id, out var l) ? l.Url : null, gatoTv.GetValueOrDefault(id)));
+            result.Add(new IptvOrgChannel(id, name, alts, Str(e, "country"), Str(e, "website"), bestLogo.TryGetValue(id, out var l) ? l.Url : null, gatoTv.GetValueOrDefault(id), tcc.GetValueOrDefault(id)));
         }
 
         return result;
@@ -251,7 +282,7 @@ internal sealed class IptvOrgCatalog : IDisposable
     {
         // Es una copia desechable (se vuelve a bajar sola): va en la caché de Jellyfin, no en los datos del plugin.
         var dir = Plugin.Instance?.CachePath;
-        return string.IsNullOrWhiteSpace(dir) ? string.Empty : Path.Combine(dir, "JellyTV", "iptvorg.json");
+        return string.IsNullOrWhiteSpace(dir) ? string.Empty : Path.Combine(dir, "JellyTV", "iptvorg-v2.json");
     }
 
     private static List<IptvOrgChannel>? LoadFromDisk()

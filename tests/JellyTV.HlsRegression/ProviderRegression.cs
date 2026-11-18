@@ -172,6 +172,31 @@ internal static class ProviderRegression
         var match = Jellyfin.Plugin.JellyTV.Services.EpgChannelMatcher.Match(targets, [new Jellyfin.Plugin.JellyTV.Services.EpgSourceChannel(plexId, ["Vive Kanal D Drama"], "MX")]);
         Check(match.TryGetValue(plexId, out var byProvider) && byProvider.Key == "KANALD.uy" && byProvider.Method == "proveedor", "la guía del proveedor llega al canal por el id de su fuente de respaldo");
 
+        // GatoTV abre la página del día con el programa de las 23:30 de la noche anterior: el resto del día no se corre 24 h.
+        var gatoDay = new DateTime(2026, 11, 18);
+        var gato = Jellyfin.Plugin.JellyTV.Services.HtmlGuideExtractor.Extract(Fixture("gatotv-day.html"), Jellyfin.Plugin.JellyTV.Services.HtmlGuideRecipes.GatoTv, gatoDay);
+        var mexico = TimeZoneInfo.FindSystemTimeZoneById("America/Mexico_City");
+        Check(gato.Count >= 15, "GatoTV: se leen las filas de la página");
+        Check(TimeZoneInfo.ConvertTime(gato[0].Start, mexico).DateTime == gatoDay.AddDays(-1).AddHours(23.5), "GatoTV: la primera fila (23:30) es de la noche anterior");
+        Check(TimeZoneInfo.ConvertTime(gato[1].Start, mexico).DateTime == gatoDay.AddHours(0.5), "GatoTV: la segunda fila (00:30) es de este día, no del siguiente");
+        Check(gato.All(p => TimeZoneInfo.ConvertTime(p.Start, mexico).DateTime < gatoDay.AddDays(1).AddHours(6)), "GatoTV: ningún programa se va al día siguiente completo");
+
+        // Guía de TCC (Uruguay): sus canales salen con el id de iptv-org cuando la base lo conoce, y de los repetidos queda uno.
+        using (var tccDoc = System.Text.Json.JsonDocument.Parse(Fixture("tcc-guide.json")))
+        {
+            var tccChannels = new Dictionary<string, ProviderChannel>();
+            var tccProgrammes = new List<ProviderProgramme>();
+            Jellyfin.Plugin.JellyTV.Services.TccGuide.Parse(tccDoc.RootElement, new Dictionary<string, string> { ["266"] = "bitMeLatinAmerica.mx", ["296"] = "CGTNSpanish.cn" }, tccChannels, tccProgrammes);
+            Check(tccChannels.ContainsKey("bitMeLatinAmerica.mx") && tccChannels["bitMeLatinAmerica.mx"].Name == "bitMe HD", "TCC: el canal sale con su id de iptv-org y sin la etiqueta [Live]");
+            Check(tccChannels.Keys.Count(k => k.StartsWith("tcc-", StringComparison.Ordinal)) == 1 && tccChannels.ContainsKey("tcc-dsports"), "TCC: 'DSports HD' y 'Dsports HD' son un solo canal");
+            Check(tccProgrammes.Count(p => p.ChannelId == "tcc-dsports") == 7, "TCC: los programas de los dos 'DSports' van al mismo canal");
+            Check(!tccChannels.Values.Any(c => c.Name.Contains("Playboy", StringComparison.OrdinalIgnoreCase)), "TCC: los canales para adultos no entran");
+            Check(tccProgrammes.Count(p => p.ChannelId == "bitMeLatinAmerica.mx") == 3 && tccProgrammes.All(p => p.Stop > p.Start && p.Title.Length > 0), "TCC: programas con título, inicio y fin");
+            var targetsTcc = new List<Jellyfin.Plugin.JellyTV.Services.EpgTarget> { new("bitMeLatinAmerica.mx", "bitMe Latin America", "bitMeLatinAmerica.mx", "MX"), new("DSports.us", "DSports", "DSports.us", "US") };
+            var tccMatch = Jellyfin.Plugin.JellyTV.Services.EpgChannelMatcher.Match(targetsTcc, tccChannels.Values.Select(c => new Jellyfin.Plugin.JellyTV.Services.EpgSourceChannel(c.Id, [c.Name])).ToList());
+            Check(tccMatch.TryGetValue("bitMeLatinAmerica.mx", out var bit) && bit.Method == "tvg-id" && tccMatch.TryGetValue("tcc-dsports", out var ds) && ds.Key == "DSports.us", "TCC: bitMe Latin America por id y DSports por nombre");
+        }
+
         Console.WriteLine("PASS: proveedores FAST (Pluto, Plex, Tubi, Runtime) -> canales, guía XMLTV, direcciones internas e importación.");
     }
 

@@ -93,6 +93,13 @@ public sealed class ChannelIdentityService : IDisposable
     internal Task<IptvOrgChannel?> GetByIdAsync(string id, CancellationToken cancellationToken) => _catalog.GetByIdAsync(id, cancellationToken);
 
     /// <summary>
+    /// The channels the iptv-org database links with the TCC (Uruguay) guide.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>TCC channel id → iptv-org id.</returns>
+    internal Task<IReadOnlyDictionary<string, string>> TccIdsAsync(CancellationToken cancellationToken) => _catalog.TccIdsAsync(cancellationToken);
+
+    /// <summary>
     /// Searches the identity of a channel by name.
     /// </summary>
     /// <param name="query">Channel name.</param>

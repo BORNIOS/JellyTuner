@@ -38,6 +38,7 @@ internal static class HtmlGuideExtractor
         var result = new List<WebProgramme>();
         var offset = 0;
         TimeSpan? previous = null;
+        var onlyNight = true;
         try
         {
             foreach (Match match in regex.Matches(html))
@@ -48,12 +49,22 @@ internal static class HtmlGuideExtractor
                     continue;
                 }
 
-                // Una hora menor que la anterior indica que la página ya pasó la medianoche.
+                // Una hora menor que la anterior indica que la página ya pasó la medianoche. Si todo lo leído hasta ahí empezó de
+                // noche, eran los programas de la noche anterior con que abre la página (GatoTV abre con el de las 23:30): pasan
+                // al día anterior. Contarlos como de este día corría toda la página 24 h hacia adelante.
                 if (previous is { } last && start < last)
                 {
-                    offset++;
+                    if (offset == 0 && onlyNight)
+                    {
+                        result = result.ConvertAll(static p => p with { Start = p.Start.AddDays(-1), Stop = p.Stop?.AddDays(-1) });
+                    }
+                    else
+                    {
+                        offset++;
+                    }
                 }
 
+                onlyNight &= start.Hours >= 18;
                 previous = start;
                 var begin = At(day.Date.AddDays(offset), start, zone);
                 DateTimeOffset? end = null;

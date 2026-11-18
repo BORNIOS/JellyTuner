@@ -661,6 +661,12 @@ public class EpgFilterService
                 var id = AutoSourcePrefix + file.Replace(".xml.gz", string.Empty, StringComparison.OrdinalIgnoreCase);
                 epgSources.Add(new EpgSource { Id = id, Name = "Automática · " + file, Url = url });
             }
+
+            // La guía de TCC (Uruguay) trae canales regionales que ninguna guía por país publica (bitMe Latin America, DSports...).
+            if (known.Add(TccGuide.Url))
+            {
+                epgSources.Add(new EpgSource { Id = AutoSourcePrefix + "tcc-uy", Name = "Automática · TCC Uruguay", Url = TccGuide.Url });
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -947,6 +953,14 @@ public class EpgFilterService
                     // La guía de un proveedor (Pluto, Plex, Tubi) no es un archivo que bajar: el plugin la arma con la API del proveedor.
                     var providers = Plugin.Instance?.Providers ?? throw new InvalidOperationException("El catálogo de proveedores no está disponible.");
                     await providers.WriteGuideAsync(Plugin.Instance.Configuration, providerId, downloaded, dlCts.Token).ConfigureAwait(false);
+                }
+                else if (string.Equals(sourceUrl, TccGuide.Url, StringComparison.Ordinal))
+                {
+                    // La guía de TCC es una API JSON: se convierte a XMLTV con los ids de iptv-org de sus canales.
+                    var ids = Plugin.Instance?.ChannelIdentity is { } identity
+                        ? await identity.TccIdsAsync(dlCts.Token).ConfigureAwait(false)
+                        : new Dictionary<string, string>();
+                    await TccGuide.WriteAsync(client, ids, downloaded, dlCts.Token).ConfigureAwait(false);
                 }
                 else
                 {

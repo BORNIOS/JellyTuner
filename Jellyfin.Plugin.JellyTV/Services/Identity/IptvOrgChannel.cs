@@ -12,4 +12,5 @@ namespace Jellyfin.Plugin.JellyTV.Services.Identity;
 /// <param name="Website">Official website.</param>
 /// <param name="Logo">Best logo URL.</param>
 /// <param name="GatoTv">Channel page id on gatotv.com (<c>tudn_mexico</c>), when the database lists one.</param>
-internal sealed record IptvOrgChannel(string Id, string Name, IReadOnlyList<string> AltNames, string? Country, string? Website, string? Logo, string? GatoTv = null);
+/// <param name="Tcc">Channel id in the TCC (Uruguay) guide, when the database lists one.</param>
+internal sealed record IptvOrgChannel(string Id, string Name, IReadOnlyList<string> AltNames, string? Country, string? Website, string? Logo, string? GatoTv = null, string? Tcc = null);
