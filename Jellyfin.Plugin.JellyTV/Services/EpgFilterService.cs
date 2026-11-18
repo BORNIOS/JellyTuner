@@ -230,7 +230,7 @@ public class EpgFilterService
         if (config.AutoGuideEnabled)
         {
             var before = ownChannels.Count;
-            await AddAutomaticOwnGuidesAsync(config, gathered.SelectMany(static g => g.Content.Channels).Select(static f => f.Id), ownChannels, ct).ConfigureAwait(false);
+            await AddAutomaticOwnGuidesAsync(config, gathered.SelectMany(static g => g.Content.Programmes).Where(static p => !EpgClassifier.IsPlaceholder(p.Data.BestTitle, p.Data.Description)).Select(static p => p.Channel), ownChannels, ct).ConfigureAwait(false);
             totalSteps += ownChannels.Count - before;
         }
 
@@ -681,8 +681,9 @@ public class EpgFilterService
     }
 
     /// <summary>
-    /// Guía automática, paso 2: a los canales que ninguna fuente XMLTV cubrió y que iptv-org enlaza con una página de canal
-    /// de GatoTV (la web que el plugin sabe leer) les asigna esa página como guía propia, solo durante el sync.
+    /// Guía automática, paso 2: a los canales que ninguna fuente cubrió con programación real les asigna como guía propia, solo
+    /// durante el sync, la página que la identidad indica: su canal en GatoTV o su estación en tvpassport.com (enlazada en
+    /// iptv-org, o buscada en el directorio de estaciones por indicativo o nombre exacto).
     /// </summary>
     /// <param name="config">Configuración del plugin.</param>
     /// <param name="coveredKeys">Claves de guía que ya tienen programación de alguna fuente.</param>
@@ -697,22 +698,40 @@ public class EpgFilterService
         }
 
         var covered = new HashSet<string>(coveredKeys, StringComparer.OrdinalIgnoreCase);
+        IReadOnlyList<Identity.GuideStation>? stations = null;
         foreach (var channel in config.Channels.Where(static c => c.IsEnabled && string.IsNullOrWhiteSpace(c.EpgPageUrl)))
         {
-            var id = channel.Identity?.IptvOrgId ?? channel.TvgId;
-            if (string.IsNullOrWhiteSpace(id) || covered.Contains(EpgChannelMatcher.KeyFor(channel)))
+            if (covered.Contains(EpgChannelMatcher.KeyFor(channel)))
             {
                 continue;
             }
 
             try
             {
-                var found = await identity.GetByIdAsync(id, ct).ConfigureAwait(false);
-                if (found?.GatoTv is not { Length: > 0 } page)
+                var id = channel.Identity?.IptvOrgId ?? channel.TvgId;
+                var found = string.IsNullOrWhiteSpace(id) ? null : await identity.GetByIdAsync(id, ct).ConfigureAwait(false);
+                string? page = null;
+                if (found?.GatoTv is { Length: > 0 } gato)
+                {
+                    page = "https://www.gatotv.com/canal/" + gato;
+                }
+                else if (found?.TvPassport is { Length: > 0 } station)
+                {
+                    page = Identity.TvPassportStations.Url(station);
+                }
+                else if (NormalizeCountry(channel.Country ?? channel.Identity?.Country) is null or "US" or "CA" or "PR")
+                {
+                    // Sin enlace en iptv-org: el directorio de estaciones de tvpassport (EE. UU. y Canadá) por indicativo o nombre exacto.
+                    stations ??= await identity.TvPassportStationsAsync(ct).ConfigureAwait(false);
+                    page = Identity.TvPassportStations.Find(stations, channel.Name, channel.TvgId) is { } byDirectory ? Identity.TvPassportStations.Url(byDirectory) : null;
+                }
+
+                if (page is null)
                 {
                     continue;
                 }
 
+                PluginLog.Info($"[EPG] Guía automática de '{channel.Name}': {page}");
                 ownChannels.Add(new ChannelEntry
                 {
                     Id = channel.Id,
@@ -720,7 +739,7 @@ public class EpgFilterService
                     Category = channel.Category,
                     Country = channel.Country,
                     TvgId = channel.TvgId,
-                    EpgPageUrl = "https://www.gatotv.com/canal/" + page,
+                    EpgPageUrl = page,
                 });
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

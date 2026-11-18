@@ -210,11 +210,21 @@ internal sealed class ProviderCatalogService
             .SelectMany(static c => c.Sources)
             .Where(s => IsChannelOf(s.Url, providerId))
             .ToList();
-        var ids = sources
-            .Select(static s => ProviderUrl.TryParseChannel(s.Url, out _, out var id) ? id : string.Empty)
-            .Where(static id => id.Length > 0)
-            .ToHashSet(StringComparer.Ordinal);
-        if (ids.Count == 0)
+        var nameById = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var channel in config.Channels)
+        {
+            foreach (var source in channel.Sources.Where(s => IsChannelOf(s.Url, providerId)))
+            {
+                if (ProviderUrl.TryParseChannel(source.Url, out _, out var id) && id.Length > 0)
+                {
+                    nameById.TryAdd(id, channel.Name);
+                }
+            }
+        }
+
+        // Canales sin fuente de este proveedor pero que la identidad (iptv-org) enlaza con su guía: id de la guía → tvg-id del canal.
+        var linked = providerId == "plex" ? await LinkedPlexChannelsAsync(config, nameById.Keys, cancellationToken).ConfigureAwait(false) : [];
+        if (nameById.Count == 0 && linked.Count == 0)
         {
             ProviderGuideWriter.Write(path, [], []);
             return;
@@ -222,15 +232,50 @@ internal sealed class ProviderCatalogService
 
         // Todos los canales importados de un proveedor salen por el mismo país: es el catálogo con el que se importaron.
         var exit = sources.Select(static s => s.ExitCountry).FirstOrDefault(static c => UpstreamClientService.RequiresExit(c));
-        var channels = (await ListAsync(provider, exit, refresh: false, cancellationToken).ConfigureAwait(false)).Where(c => ids.Contains(c.Id)).ToList();
+        var catalog = nameById.Count == 0 ? [] : await ListAsync(provider, exit, refresh: false, cancellationToken).ConfigureAwait(false);
+        var channels = catalog.Where(c => nameById.ContainsKey(c.Id)).ToList();
+
+        // Un canal que no está en el catálogo que ve este servidor (Plex enseña el de su país) sigue teniendo guía: se pide igual.
+        channels.AddRange(nameById.Where(kv => !channels.Exists(c => c.Id == kv.Key)).Select(static kv => new ProviderChannel(kv.Key, kv.Value, null, null, null, null, null)));
+        channels.AddRange(linked.Select(static l => new ProviderChannel(l.GuideId, l.Name, null, null, null, null, null)));
         IReadOnlyList<ProviderProgramme> programmes;
         using (var lease = Lease(exit, "provider:" + provider.Id))
         {
             programmes = await provider.GetProgrammesAsync(lease.Client, channels, GuideHours, cancellationToken).ConfigureAwait(false);
         }
 
-        PluginLog.Info($"[PROVIDER] {provider.Name}: guía de {channels.Count} canal(es), {programmes.Count} programa(s).");
+        // Los enlazados se publican con el tvg-id del canal, así la guía le llega por id.
+        var tvgByGuide = linked.ToDictionary(static l => l.GuideId, static l => l.TvgId, StringComparer.Ordinal);
+        channels = channels.ConvertAll(c => tvgByGuide.TryGetValue(c.Id, out var tvg) ? c with { Id = tvg } : c);
+        programmes = programmes.Select(p => tvgByGuide.TryGetValue(p.ChannelId, out var tvg) ? p with { ChannelId = tvg } : p).ToList();
+
+        PluginLog.Info($"[PROVIDER] {provider.Name}: guía de {channels.Count} canal(es) ({linked.Count} por identidad), {programmes.Count} programa(s).");
         ProviderGuideWriter.Write(path, channels, programmes);
+    }
+
+    // Canales habilitados con tvg-id, sin fuente de Plex, cuyo canal de iptv-org tiene guía en Plex.
+    private static async Task<List<(string GuideId, string TvgId, string Name)>> LinkedPlexChannelsAsync(PluginConfiguration config, IEnumerable<string> importedIds, CancellationToken cancellationToken)
+    {
+        var result = new List<(string GuideId, string TvgId, string Name)>();
+        var identity = Plugin.Instance?.ChannelIdentity;
+        if (identity is null)
+        {
+            return result;
+        }
+
+        var imported = importedIds.Select(static id => id[(id.LastIndexOf('-') + 1)..]).ToHashSet(StringComparer.Ordinal);
+        foreach (var channel in config.Channels.Where(static c => c.IsEnabled && !string.IsNullOrWhiteSpace(c.TvgId) && !c.Sources.Exists(static s => IsChannelOf(s.Url, "plex"))))
+        {
+            var tvgId = channel.TvgId!.Trim();
+            var found = (channel.Identity?.IptvOrgId is { Length: > 0 } iptvOrgId ? await identity.GetByIdAsync(iptvOrgId, cancellationToken).ConfigureAwait(false) : null)
+                ?? await identity.GetByIdAsync(tvgId, cancellationToken).ConfigureAwait(false);
+            if (found?.Plex is { Length: > 0 } key && !imported.Contains(key) && !result.Exists(r => r.GuideId == key))
+            {
+                result.Add((key, tvgId, channel.Name));
+            }
+        }
+
+        return result;
     }
 
     // El cliente sin país de salida es el compartido del plugin: liberarlo rompería todas las descargas. Solo se libera el que lleva proxy.

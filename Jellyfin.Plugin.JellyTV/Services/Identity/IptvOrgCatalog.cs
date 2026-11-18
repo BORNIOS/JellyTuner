@@ -104,6 +104,14 @@ internal sealed class IptvOrgCatalog : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// The tvpassport.com station directory of the database.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Stations (empty when the database is unavailable).</returns>
+    internal async Task<IReadOnlyList<GuideStation>> TvPassportStationsAsync(CancellationToken ct)
+        => (await GetIndexAsync(ct).ConfigureAwait(false))?.TvPassportStations ?? (IReadOnlyList<GuideStation>)Array.Empty<GuideStation>();
+
     private static string? Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString() : null;
 
@@ -147,7 +155,7 @@ internal sealed class IptvOrgCatalog : IDisposable
                     SaveToDisk(list);
                     if (_logger.IsEnabled(LogLevel.Information))
                     {
-                        _logger.LogInformation("[JellyTV] iptv-org database loaded: {Count} channels", list.Count);
+                        _logger.LogInformation("[JellyTV] iptv-org database loaded: {Count} channels, {Stations} tvpassport stations", list.Channels.Count, list.TvPassportStations.Count);
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -168,8 +176,9 @@ internal sealed class IptvOrgCatalog : IDisposable
         }
     }
 
-    private static Index Build(List<IptvOrgChannel> list)
+    private static Index Build(IptvOrgSnapshot snapshot)
     {
+        var list = snapshot.Channels;
         var byId = new Dictionary<string, IptvOrgChannel>(StringComparer.OrdinalIgnoreCase);
         var byToken = new Dictionary<string, List<IptvOrgChannel>>(StringComparer.Ordinal);
         foreach (var channel in list)
@@ -190,10 +199,10 @@ internal sealed class IptvOrgCatalog : IDisposable
             }
         }
 
-        return new Index(byId, byToken);
+        return new Index(byId, byToken, snapshot.TvPassportStations);
     }
 
-    private async Task<List<IptvOrgChannel>> DownloadAsync(CancellationToken ct)
+    private async Task<IptvOrgSnapshot> DownloadAsync(CancellationToken ct)
     {
         var client = _httpClientFactory.CreateClient("JellyTV");
         using var logosDoc = await GetJsonAsync(client, LogosUrl, ct).ConfigureAwait(false);
@@ -214,28 +223,34 @@ internal sealed class IptvOrgCatalog : IDisposable
             }
         }
 
-        // Qué canales tienen página de canal en GatoTV (la única web de guías que el plugin sabe leer por sí mismo).
-        var gatoTv = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var tcc = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // Las guías que el plugin sabe leer por sí mismo: qué canal es cada una en cada web. De tvpassport.com se guardan además
+        // todas sus estaciones (también las que la base no enlaza con un canal): sirven para identificar canales por nombre o indicativo.
+        var links = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var site in new[] { "gatotv.com", "programacion.tcc.com.uy", "plex.tv", "tvpassport.com" })
+        {
+            links[site] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var stations = new List<GuideStation>();
         using (var guidesDoc = await GetJsonAsync(client, GuidesUrl, ct).ConfigureAwait(false))
         {
             foreach (var g in guidesDoc.RootElement.EnumerateArray())
             {
-                var channel = Str(g, "channel");
+                var site = Str(g, "site") ?? string.Empty;
                 var siteId = Str(g, "site_id");
-                if (channel is null || siteId is null)
+                if (siteId is null || !links.TryGetValue(site, out var bySite))
                 {
                     continue;
                 }
 
-                var site = Str(g, "site");
-                if (string.Equals(site, "gatotv.com", StringComparison.OrdinalIgnoreCase))
+                if (site == "tvpassport.com" && Str(g, "site_name") is { } stationName)
                 {
-                    gatoTv.TryAdd(channel, siteId);
+                    stations.Add(new GuideStation(siteId, stationName));
                 }
-                else if (string.Equals(site, "programacion.tcc.com.uy", StringComparison.OrdinalIgnoreCase))
+
+                if (Str(g, "channel") is { } channel)
                 {
-                    tcc.TryAdd(channel, siteId);
+                    bySite.TryAdd(channel, siteId);
                 }
             }
         }
@@ -261,10 +276,10 @@ internal sealed class IptvOrgCatalog : IDisposable
             var alts = e.TryGetProperty("alt_names", out var a) && a.ValueKind == JsonValueKind.Array
                 ? a.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToArray()
                 : [];
-            result.Add(new IptvOrgChannel(id, name, alts, Str(e, "country"), Str(e, "website"), bestLogo.TryGetValue(id, out var l) ? l.Url : null, gatoTv.GetValueOrDefault(id), tcc.GetValueOrDefault(id)));
+            result.Add(new IptvOrgChannel(id, name, alts, Str(e, "country"), Str(e, "website"), bestLogo.TryGetValue(id, out var l) ? l.Url : null, links["gatotv.com"].GetValueOrDefault(id), links["programacion.tcc.com.uy"].GetValueOrDefault(id), links["plex.tv"].GetValueOrDefault(id), links["tvpassport.com"].GetValueOrDefault(id)));
         }
 
-        return result;
+        return new IptvOrgSnapshot(result, stations.DistinctBy(static st => st.SiteId).ToList());
     }
 
     private static async Task<JsonDocument> GetJsonAsync(HttpClient client, string url, CancellationToken ct)
@@ -282,10 +297,10 @@ internal sealed class IptvOrgCatalog : IDisposable
     {
         // Es una copia desechable (se vuelve a bajar sola): va en la caché de Jellyfin, no en los datos del plugin.
         var dir = Plugin.Instance?.CachePath;
-        return string.IsNullOrWhiteSpace(dir) ? string.Empty : Path.Combine(dir, "JellyTV", "iptvorg-v2.json");
+        return string.IsNullOrWhiteSpace(dir) ? string.Empty : Path.Combine(dir, "JellyTV", "iptvorg-v3.json");
     }
 
-    private static List<IptvOrgChannel>? LoadFromDisk()
+    private static IptvOrgSnapshot? LoadFromDisk()
     {
         RemoveObsoleteFiles();
         try
@@ -296,8 +311,8 @@ internal sealed class IptvOrgCatalog : IDisposable
                 return null;
             }
 
-            var list = JsonSerializer.Deserialize<List<IptvOrgChannel>>(File.ReadAllText(path), DiskJson);
-            return list is { Count: > 0 } ? list : null;
+            var snapshot = JsonSerializer.Deserialize<IptvOrgSnapshot>(File.ReadAllText(path), DiskJson);
+            return snapshot is { Channels.Count: > 0 } ? snapshot : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -322,12 +337,12 @@ internal sealed class IptvOrgCatalog : IDisposable
         }
     }
 
-    private void SaveToDisk(List<IptvOrgChannel> list)
+    private void SaveToDisk(IptvOrgSnapshot list)
     {
         try
         {
             var path = CachePath();
-            if (path.Length == 0 || list.Count == 0)
+            if (path.Length == 0 || list.Channels.Count == 0)
             {
                 return;
             }
@@ -341,5 +356,5 @@ internal sealed class IptvOrgCatalog : IDisposable
         }
     }
 
-    private sealed record Index(Dictionary<string, IptvOrgChannel> ById, Dictionary<string, List<IptvOrgChannel>> ByToken);
+    private sealed record Index(Dictionary<string, IptvOrgChannel> ById, Dictionary<string, List<IptvOrgChannel>> ByToken, List<GuideStation> TvPassportStations);
 }

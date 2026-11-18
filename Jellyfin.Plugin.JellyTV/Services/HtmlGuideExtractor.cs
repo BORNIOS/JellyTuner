@@ -14,6 +14,7 @@ namespace Jellyfin.Plugin.JellyTV.Services;
 internal static class HtmlGuideExtractor
 {
     private static readonly string[] TimeFormats = ["H:mm", "HH:mm", "h:mm tt", "hh:mm tt", "H.mm", "HH:mm:ss"];
+    private static readonly string[] FullFormats = ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-ddTHH:mm"];
 
     /// <summary>
     /// Convierte las filas de una página en programas de un día.
@@ -66,11 +67,13 @@ internal static class HtmlGuideExtractor
 
                 onlyNight &= start.Hours >= 18;
                 previous = start;
-                var begin = At(day.Date.AddDays(offset), start, zone);
+
+                // Si la página trae la fecha completa (tvpassport: "2026-11-18 23:30:00"), esa fecha manda y no hay que deducir el día.
+                var begin = TryDateTime(match.Groups["start"].Value, out var startAt) ? At(startAt.Date, startAt.TimeOfDay, zone) : At(day.Date.AddDays(offset), start, zone);
                 DateTimeOffset? end = null;
                 if (match.Groups["stop"].Success && TryTime(match.Groups["stop"].Value, out var stop))
                 {
-                    var finish = At(day.Date.AddDays(offset), stop, zone);
+                    var finish = TryDateTime(match.Groups["stop"].Value, out var stopAt) ? At(stopAt.Date, stopAt.TimeOfDay, zone) : At(begin.Date, stop, zone);
                     end = finish <= begin ? finish.AddDays(1) : finish;
                 }
 
@@ -146,6 +149,9 @@ internal static class HtmlGuideExtractor
 
     private static string Clean(string value)
         => Regex.Replace(WebUtility.HtmlDecode(value), @"\s+", " ", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200)).Trim();
+
+    private static bool TryDateTime(string value, out DateTime moment)
+        => DateTime.TryParseExact(value.Trim(), FullFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out moment);
 
     private static bool TryTime(string value, out TimeSpan time)
     {

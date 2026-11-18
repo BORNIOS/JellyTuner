@@ -181,6 +181,31 @@ internal static class ProviderRegression
         Check(TimeZoneInfo.ConvertTime(gato[1].Start, mexico).DateTime == gatoDay.AddHours(0.5), "GatoTV: la segunda fila (00:30) es de este día, no del siguiente");
         Check(gato.All(p => TimeZoneInfo.ConvertTime(p.Start, mexico).DateTime < gatoDay.AddDays(1).AddHours(6)), "GatoTV: ningún programa se va al día siguiente completo");
 
+        // tvpassport: la receta incluida lee la página y cada programa toma la fecha completa que trae, no la deduce.
+        var tvp = Jellyfin.Plugin.JellyTV.Services.HtmlGuideExtractor.Extract(Fixture("tvpassport-day.html"), Jellyfin.Plugin.JellyTV.Services.HtmlGuideRecipes.TvPassport, gatoDay);
+        var hermosillo = TimeZoneInfo.FindSystemTimeZoneById("America/Hermosillo");
+        Check(tvp.Count >= 20 && tvp[0].Title == "Noticias Telemundo AHORA", "tvpassport: se leen los programas de la página");
+        Check(TimeZoneInfo.ConvertTime(tvp[0].Start, hermosillo).DateTime == gatoDay.AddHours(6), "tvpassport: hora en la zona que muestra la página");
+        Check(TimeZoneInfo.ConvertTime(tvp[^1].Start, hermosillo).DateTime == gatoDay.AddDays(1).AddHours(5), "tvpassport: el último programa (05:00 del día siguiente) conserva su fecha");
+        Check(Jellyfin.Plugin.JellyTV.Services.HtmlGuideRecipes.Find("https://www.tvpassport.com/tv-listings/stations/fox-deportes/1827", null)?.Host == "tvpassport.com", "tvpassport: receta incluida");
+
+        // Directorio de estaciones de tvpassport: indicativo del tvg-id o nombre exacto; las locales no coinciden por la cadena.
+        var directory = new List<Jellyfin.Plugin.JellyTV.Services.Identity.GuideStation>
+        {
+            new("telemundo-wscv-fort-lauderdale-fl-hd/16260", "Telemundo (WSCV) Fort Lauderdale, FL HD"),
+            new("telemundo-wscv-fort-lauderdale-fl/3363", "Telemundo (WSCV) Fort Lauderdale, FL"),
+            new("telexitos-wscv2-fort-laurderdale-fl/16765", "TeleXitos (WSCV2) Fort Laurderdale, FL"),
+            new("univision--pacific-feed-hd/8137", "Univision - Pacific Feed HD"),
+            new("univision--pacific-feed/1306", "Univision - Pacific Feed"),
+            new("univision-kmex-los-angeles-ca/1100", "Univision (KMEX) Los Angeles, CA"),
+            new("wwe-network/1", "WWE Network (WWEN) Stamford, CT"),
+        };
+        Check(Jellyfin.Plugin.JellyTV.Services.Identity.TvPassportStations.Find(directory, "Telemundo 51 Miami", "WSCV-DT.us") == "telemundo-wscv-fort-lauderdale-fl/3363", "tvpassport: estación por indicativo del tvg-id");
+        Check(Jellyfin.Plugin.JellyTV.Services.Identity.TvPassportStations.Find(directory, "Univision Pacific Feed", null) == "univision--pacific-feed/1306", "tvpassport: estación por nombre exacto");
+        Check(Jellyfin.Plugin.JellyTV.Services.Identity.TvPassportStations.Find(directory, "Univision", "Univision.us") is null, "tvpassport: 'Univision' no es una afiliada local");
+        Check(Jellyfin.Plugin.JellyTV.Services.Identity.TvPassportStations.Find(directory, "WWE", null) is null, "tvpassport: un nombre de tres letras no es indicativo");
+        Check(Jellyfin.Plugin.JellyTV.Services.Identity.TvPassportStations.Url("fox-deportes/1827") == "https://www.tvpassport.com/tv-listings/stations/fox-deportes/1827", "tvpassport: dirección de la estación");
+
         // Guía de TCC (Uruguay): sus canales salen con el id de iptv-org cuando la base lo conoce, y de los repetidos queda uno.
         using (var tccDoc = System.Text.Json.JsonDocument.Parse(Fixture("tcc-guide.json")))
         {

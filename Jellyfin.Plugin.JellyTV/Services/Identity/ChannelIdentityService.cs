@@ -100,6 +100,13 @@ public sealed class ChannelIdentityService : IDisposable
     internal Task<IReadOnlyDictionary<string, string>> TccIdsAsync(CancellationToken cancellationToken) => _catalog.TccIdsAsync(cancellationToken);
 
     /// <summary>
+    /// The tvpassport.com station directory of the iptv-org database.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Stations.</returns>
+    internal Task<IReadOnlyList<GuideStation>> TvPassportStationsAsync(CancellationToken cancellationToken) => _catalog.TvPassportStationsAsync(cancellationToken);
+
+    /// <summary>
     /// Searches the identity of a channel by name.
     /// </summary>
     /// <param name="query">Channel name.</param>

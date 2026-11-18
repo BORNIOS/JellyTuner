@@ -28,6 +28,21 @@ internal static class HtmlGuideRecipes
         DelayMs = 800,
     };
 
+    /// <summary>
+    /// Páginas de estación de tvpassport.com: cada programa trae su fecha y hora completas, en la zona que la página muestra.
+    /// </summary>
+    internal static readonly HtmlGuideRecipe TvPassport = new()
+    {
+        Name = "TV Passport (página de estación)",
+        Host = "tvpassport.com",
+        DayUrl = "{url}/{date:yyyy-MM-dd}",
+        Row = "data-st=\"(?<start>[^\"]+)\"(?:(?!itemheader).)*?data-showName=\"(?<title>[^\"]*)\"(?:(?!itemheader).)*?data-description=\"(?<desc>[^\"]*)\"",
+        ZoneFrom = "id=\"timezone_selector\"[^>]*>(?:(?!</select>).)*?<option value=\"(?<zone>[^\"]+)\"\\s+selected",
+        Zone = "America/New_York",
+        Days = 3,
+        DelayMs = 1500,
+    };
+
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     /// <summary>
@@ -44,7 +59,7 @@ internal static class HtmlGuideRecipes
         }
 
         var host = uri.Host;
-        return Custom(customJson).Concat(new[] { GatoTv })
+        return Custom(customJson).Concat(new[] { GatoTv, TvPassport })
             .FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.Host)
                 && (host.Equals(r.Host, StringComparison.OrdinalIgnoreCase) || host.EndsWith("." + r.Host, StringComparison.OrdinalIgnoreCase)));
     }
