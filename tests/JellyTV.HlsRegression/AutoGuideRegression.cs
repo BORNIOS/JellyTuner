@@ -82,6 +82,22 @@ internal static class AutoGuideRegression
         }
 
         Console.WriteLine("PASS automatic guide: country prefix blocks foreign feeds and a name match only fills gaps");
+
+        // iptv-epg.org publica 72 h de "No Data" para los canales sin datos: no le gana a una guía propia de 12 h ni rellena tras ella.
+        var noData = Enumerable.Range(0, 72).Select(h => new GuideItem(now.AddHours(h), now.AddHours(h + 1), "<programme><title>No Data</title></programme>", false, IsPlaceholder: true)).ToList();
+        var withOwn = EpgMerger.Merge([new GuideCandidate("auto-mx", "Automática", "tvg-id", false, noData), new GuideCandidate("own", "Guía propia", "propia", true, Hours(12))], now);
+        if (withOwn.Primary?.SourceId != "own" || withOwn.Items.Count != 12)
+        {
+            throw new InvalidOperationException("placeholder programmes beat or padded a real guide");
+        }
+
+        var onlyNoData = EpgMerger.Merge([new GuideCandidate("auto-mx", "Automática", "tvg-id", false, noData)], now);
+        if (onlyNoData.Items.Count != 72)
+        {
+            throw new InvalidOperationException("a channel with only placeholders lost them");
+        }
+
+        Console.WriteLine("PASS automatic guide: \"No Data\" placeholders never beat or pad real programmes");
     }
 }
 

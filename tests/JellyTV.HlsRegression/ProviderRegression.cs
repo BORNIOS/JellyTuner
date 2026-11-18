@@ -44,6 +44,10 @@ internal static class ProviderRegression
         // ── Tubi ──
         var groups = TubiProvider.ParseLivePage(Fixture("tubi-live.html"));
         Check(groups.Count == 2 && groups.Values.Contains("Noticias") && groups.Values.Contains("Deportes"), "Tubi: los ids y categorías salen del JSON de la página (con undefined y new Date)");
+        Check(ProviderGuideWriter.RepairDoubleEncoding("Otro Caso de ViolacioÌ\u0081n").Normalize(System.Text.NormalizationForm.FormC) == "Otro Caso de Violación"
+            && ProviderGuideWriter.RepairDoubleEncoding("Pelé: acción en la ñ") == "Pelé: acción en la ñ"
+            && ProviderGuideWriter.RepairDoubleEncoding("Ã\u0081lbum") == "Álbum",
+            "texto de proveedor codificado dos veces en UTF-8 se repara y el texto normal no se toca");
         var newShape = TubiProvider.ParseLivePage("<script>window.__data = {\"epg\":{\"contentIdsByContainer\":[{\"container_slug\":\"favorite_linear_channels\",\"contents\":[],\"name\":\"Favorites\"},{\"name\":\"Noticias\",\"contents\":[\"400000122\",400000162]}]}};</script>");
         Check(newShape.Count == 2 && newShape["400000122"] == "Noticias" && newShape.ContainsKey("400000162"), "Tubi: la página nueva (lista de categorías en vez de objeto) también se lee");
         var tubiChannels = TubiProvider.ParseChannels(Fixture("tubi-programming.json"), groups);

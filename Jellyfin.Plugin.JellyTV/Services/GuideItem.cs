@@ -9,4 +9,5 @@ namespace Jellyfin.Plugin.JellyTV.Services;
 /// <param name="Xml">Fragmento XMLTV del programa.</param>
 /// <param name="HasDescription">Si el programa trae sinopsis.</param>
 /// <param name="Related">La misma emisión según las demás fuentes (a lo sumo una por fuente), usada para completar datos y corroborar.</param>
-internal sealed record GuideItem(DateTimeOffset Start, DateTimeOffset Stop, string Xml, bool HasDescription, IReadOnlyList<GuideItem>? Related = null);
+/// <param name="IsPlaceholder">Relleno de la fuente sin programación real ("No Data" de iptv-epg.org): no cuenta como cobertura.</param>
+internal sealed record GuideItem(DateTimeOffset Start, DateTimeOffset Stop, string Xml, bool HasDescription, IReadOnlyList<GuideItem>? Related = null, bool IsPlaceholder = false);

@@ -293,7 +293,7 @@ public class EpgFilterService
                         continue;
                     }
 
-                    items.Add(new GuideItem(start, stop, p.Xml, !string.IsNullOrWhiteSpace(p.Data.Description)));
+                    items.Add(new GuideItem(start, stop, p.Xml, !string.IsNullOrWhiteSpace(p.Data.Description), IsPlaceholder: EpgClassifier.IsPlaceholder(p.Data.BestTitle, p.Data.Description)));
                 }
 
                 var method = content.Channels.FirstOrDefault(c => string.Equals(c.Id, group.Key, StringComparison.OrdinalIgnoreCase))?.Method ?? "tvg-id";

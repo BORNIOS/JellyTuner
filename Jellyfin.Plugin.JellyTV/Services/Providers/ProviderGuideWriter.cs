@@ -74,7 +74,30 @@ internal static class ProviderGuideWriter
     private static string Format(DateTimeOffset moment)
         => moment.ToUniversalTime().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture) + " +0000";
 
-    private static string Clean(string text) => InvalidXmlChars.Replace(text, string.Empty);
+    private static string Clean(string text) => InvalidXmlChars.Replace(RepairDoubleEncoding(text), string.Empty).Normalize(NormalizationForm.FormC);
+
+    /// <summary>
+    /// Repara un texto codificado dos veces en UTF-8 (Plex manda "ViolacioÌ\u0081n" por "Violación"): si todo cabe en Latin-1 y
+    /// esos bytes son UTF-8 válido, ese era el texto. Un texto normal con acentos no es UTF-8 válido leído así, así que no cambia.
+    /// </summary>
+    /// <param name="text">Texto de la fuente.</param>
+    /// <returns>El texto reparado, o el mismo si no estaba dañado.</returns>
+    internal static string RepairDoubleEncoding(string text)
+    {
+        if (!text.Any(static c => c >= '\u0080') || text.Any(static c => c > 'ÿ'))
+        {
+            return text;
+        }
+
+        try
+        {
+            return new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(Encoding.Latin1.GetBytes(text));
+        }
+        catch (DecoderFallbackException)
+        {
+            return text;
+        }
+    }
 
     private static void WriteIfAny(XmlWriter writer, string element, string? text)
     {

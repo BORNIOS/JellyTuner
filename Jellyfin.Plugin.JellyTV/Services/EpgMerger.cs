@@ -32,9 +32,16 @@ internal static class EpgMerger
             return 0;
         }
 
+        // Una fuente que solo trae relleno ("No Data") queda al final: se usa únicamente si no hay nada más.
+        var real = candidate.Items.Where(static i => !i.IsPlaceholder).ToList();
+        if (real.Count == 0)
+        {
+            return 0.001;
+        }
+
         var coverage = Math.Min(CoveredHours(candidate, now), 168) / 168.0;
-        var volume = Math.Min(candidate.Items.Count, 200) / 200.0;
-        var rich = candidate.Items.Count(static i => i.HasDescription) / (double)candidate.Items.Count;
+        var volume = Math.Min(real.Count, 200) / 200.0;
+        var rich = real.Count(static i => i.HasDescription) / (double)real.Count;
         var method = IsReliable(candidate) ? 1.0 : 0.85;
         return (0.55 * coverage) + (0.15 * volume) + (0.2 * rich) + (0.1 * method) + (candidate.IsOwn ? 0.15 : 0);
     }
@@ -46,7 +53,7 @@ internal static class EpgMerger
     private static double CoveredHours(GuideCandidate candidate, DateTimeOffset now)
     {
         var horizon = now.AddHours(168);
-        return candidate.Items.Sum(i =>
+        return candidate.Items.Where(static i => !i.IsPlaceholder).Sum(i =>
         {
             var from = i.Start > now ? i.Start : now;
             var to = i.Stop < horizon ? i.Stop : horizon;
@@ -77,12 +84,19 @@ internal static class EpgMerger
             return new GuideMergeResult(null, Array.Empty<GuideItem>(), contributed, scores);
         }
 
+        // Con programación real el relleno ("No Data") no tapa huecos: es mejor un hueco que un bloque sin información.
+        var hasReal = ranked.Any(static c => c.Items.Any(static i => !i.IsPlaceholder));
         var merged = new List<(GuideItem Item, string SourceId)>();
         foreach (var candidate in ranked)
         {
             var added = 0;
             foreach (var item in candidate.Items.OrderBy(static i => i.Start))
             {
+                if (hasReal && item.IsPlaceholder)
+                {
+                    continue;
+                }
+
                 if (merged.Any(m => item.Start < m.Item.Stop - OverlapTolerance && item.Stop > m.Item.Start + OverlapTolerance))
                 {
                     continue;
