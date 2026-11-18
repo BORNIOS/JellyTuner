@@ -599,6 +599,8 @@ public class JellyTVController : ControllerBase
                 return NotFound("Session expired. Reopen stream.");
             }
 
+            // Se recuerda el id viejo: los siguientes segmentos de este cliente van directos (antes ~3 400 búsquedas y líneas de log al día).
+            Sessions.RememberAlias(sid, session);
             PluginLog.Info($"[SEGMENT] Sesión {sid} no encontrada; recuperada via sesión vigente {session.SessionId}");
         }
 

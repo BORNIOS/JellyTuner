@@ -110,7 +110,7 @@ public class SessionManagerService : BackgroundService
                     existing.UpstreamUrl,
                     key);
                 _sessions.TryRemove(new KeyValuePair<string, StreamSession>(key, existing));
-                _sessionsById.TryRemove(new KeyValuePair<string, StreamSession>(existing.SessionId, existing));
+                ForgetIds(existing);
             }
             else
             {
@@ -242,6 +242,14 @@ public class SessionManagerService : BackgroundService
     /// </summary>
     /// <returns></returns>
     public StreamSession[] GetAllSessions() => [.. _sessions.Values];
+
+    /// <summary>
+    /// Makes an outdated session id point to the session now serving the same stream, so the next segments with that id
+    /// find it directly instead of searching every session again.
+    /// </summary>
+    /// <param name="staleId">Id the client still uses.</param>
+    /// <param name="session">Session that serves the stream now.</param>
+    public void RememberAlias(string staleId, StreamSession session) => _sessionsById[staleId] = session;
 
     /// <summary>
     /// Retrieves a session by its unique session ID.
@@ -623,6 +631,15 @@ public class SessionManagerService : BackgroundService
         }
     }
 
+    // Quita el id de la sesión y los alias que apuntan a ella.
+    private void ForgetIds(StreamSession session)
+    {
+        foreach (var entry in _sessionsById.Where(entry => ReferenceEquals(entry.Value, session)))
+        {
+            _sessionsById.TryRemove(entry);
+        }
+    }
+
     private Task ProcessSessionsAsync()
     {
         var now = DateTimeOffset.UtcNow;
@@ -641,7 +658,7 @@ public class SessionManagerService : BackgroundService
             if (now - session.LastAccessedAt > SessionTimeout)
             {
                 _sessions.TryRemove(kvp);
-                _sessionsById.TryRemove(new KeyValuePair<string, StreamSession>(session.SessionId, session));
+                ForgetIds(session);
                 if (_logger.IsEnabled(LogLevel.Information))
                 {
                     _logger.LogInformation("[JellyTV] Cleaned up idle session {Id}", session.SessionId);
