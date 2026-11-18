@@ -261,6 +261,66 @@ public sealed class PostgresSchemaStore : IJellyTvStore
         return JsonSerializer.Deserialize<List<EpgSourceState>>(json, WebJson) ?? new List<EpgSourceState>();
     }
 
+    /// <inheritdoc/>
+    public IReadOnlyList<EnrichmentCacheEntry> LoadEnrichmentCache()
+    {
+        EnsureReady();
+        return Query(
+            "SELECT normalized_title, payload::text, expires_at FROM tmdb_cache WHERE expires_at > now() " +
+            "UNION ALL SELECT normalized_title, NULL, expires_at FROM tmdb_negative WHERE expires_at > now()",
+            static reader =>
+            {
+                var entries = new List<EnrichmentCacheEntry>();
+                while (reader.Read())
+                {
+                    entries.Add(new EnrichmentCacheEntry(
+                        reader.GetString(0),
+                        reader.IsDBNull(1) ? null : reader.GetString(1),
+                        reader.GetFieldValue<DateTimeOffset>(2)));
+                }
+
+                return entries;
+            });
+    }
+
+    /// <inheritdoc/>
+    public void SaveEnrichmentCache(IReadOnlyList<EnrichmentCacheEntry> entries)
+    {
+        EnsureReady();
+        var matches = entries.Where(static entry => entry.Payload is not null).ToList();
+        var misses = entries.Where(static entry => entry.Payload is null).ToList();
+        foreach (var chunk in Chunk(matches, BatchSize))
+        {
+            var rows = JsonSerializer.Serialize(chunk.Select(static entry => new { key = entry.Key, payload = entry.Payload, expires_at = entry.ExpiresAt }));
+            Execute(
+                "INSERT INTO tmdb_cache (normalized_title, payload, expires_at) SELECT key, CAST(payload AS jsonb), expires_at FROM jsonb_to_recordset(CAST(@rows AS jsonb)) AS x(key text, payload text, expires_at timestamptz) " +
+                "ON CONFLICT (normalized_title) DO UPDATE SET payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at, updated_at = now()",
+                Param("rows", rows));
+            Execute("DELETE FROM tmdb_negative WHERE normalized_title IN (SELECT key FROM jsonb_to_recordset(CAST(@rows AS jsonb)) AS x(key text))", Param("rows", rows));
+        }
+
+        foreach (var chunk in Chunk(misses, BatchSize))
+        {
+            var rows = JsonSerializer.Serialize(chunk.Select(static entry => new { key = entry.Key, expires_at = entry.ExpiresAt }));
+            Execute(
+                "INSERT INTO tmdb_negative (normalized_title, expires_at) SELECT key, expires_at FROM jsonb_to_recordset(CAST(@rows AS jsonb)) AS x(key text, expires_at timestamptz) " +
+                "ON CONFLICT (normalized_title) DO UPDATE SET attempts = tmdb_negative.attempts + 1, expires_at = EXCLUDED.expires_at, updated_at = now()",
+                Param("rows", rows));
+            Execute("DELETE FROM tmdb_cache WHERE normalized_title IN (SELECT key FROM jsonb_to_recordset(CAST(@rows AS jsonb)) AS x(key text))", Param("rows", rows));
+        }
+
+        Execute("DELETE FROM tmdb_cache WHERE expires_at < now()");
+        Execute("DELETE FROM tmdb_negative WHERE expires_at < now()");
+    }
+
+    /// <inheritdoc/>
+    public void ClearEnrichmentCache()
+    {
+        EnsureReady();
+        Execute("DELETE FROM tmdb_cache");
+        Execute("DELETE FROM tmdb_negative");
+    }
+
     private static (string Name, object? Value) Param(string name, object? value) => (name, value);
 
     private static Type RequireType(Assembly assembly, string name) => assembly.GetType(name, throwOnError: true)!;

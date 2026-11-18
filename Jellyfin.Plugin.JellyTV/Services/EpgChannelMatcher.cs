@@ -96,6 +96,25 @@ internal static class EpgChannelMatcher
             }
         }
 
+        // 1b. Id del proveedor de una de sus fuentes: la guía de un proveedor publica sus canales con ese id, aunque el canal
+        // tenga como tvg-id el de otra guía (el proveedor es solo su respaldo).
+        var byProviderId = new Dictionary<string, EpgTarget>(StringComparer.OrdinalIgnoreCase);
+        foreach (var target in targets.Where(t => !claimed.Contains(t.Key)))
+        {
+            foreach (var id in target.ProviderIds ?? Array.Empty<string>())
+            {
+                byProviderId.TryAdd(id, target);
+            }
+        }
+
+        foreach (var source in sourceChannels)
+        {
+            if (!result.ContainsKey(source.Id) && byProviderId.TryGetValue(source.Id, out var target) && claimed.Add(target.Key))
+            {
+                result[source.Id] = new EpgMatch(target.Key, "proveedor");
+            }
+        }
+
         // 2. Nombre: solo canales aún sin guía y solo entre canales de la fuente que no coincidieron por id.
         var pairs = new List<(double Score, EpgTarget Target, string SourceId)>();
         foreach (var target in targets.Where(t => !claimed.Contains(t.Key)))

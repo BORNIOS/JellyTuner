@@ -365,7 +365,7 @@ public class EpgFilterService
             PluginLog.Info(
                 $"[EPG] Enriquecimiento: {stats.ProgrammesInput} programas → {stats.UniqueAfterDedup} títulos únicos → {stats.Enriched} enriquecidos · " +
                 $"corroborados por otra fuente: {corroboratedTotal} · alternos: {stats.FallbackMatches} · sin coincidencia: {stats.NoMatch} · " +
-                $"cache: {stats.MemoryCacheHits} mem + {stats.NegativeCacheSkips} neg · TMDB: {stats.TmdbRequests} req · errores: {stats.Errors}");
+                $"ya completos: {stats.AlreadyComplete} · caché: {stats.MemoryCacheHits} + {stats.NegativeCacheSkips} sin coincidencia · TMDB: {stats.TmdbRequests} req · errores: {stats.Errors}");
         }
 
         // Las imágenes que publican las fuentes pueden estar caducadas (Jellyfin respondería 500) y hay que anotar su forma.
@@ -743,7 +743,11 @@ public class EpgFilterService
             var key = EpgChannelMatcher.KeyFor(channel);
             if (keys.Add(key))
             {
-                targets.Add(new EpgTarget(key, channel.Name, string.IsNullOrWhiteSpace(channel.TvgId) ? null : channel.TvgId.Trim(), NormalizeCountry(channel.Country)));
+                var providerIds = channel.Sources
+                    .Select(static s => Providers.ProviderUrl.TryParseChannel(s.Url, out _, out var id) ? id : null)
+                    .OfType<string>()
+                    .ToList();
+                targets.Add(new EpgTarget(key, channel.Name, string.IsNullOrWhiteSpace(channel.TvgId) ? null : channel.TvgId.Trim(), NormalizeCountry(channel.Country), providerIds));
             }
         }
 
@@ -1334,7 +1338,7 @@ public class EpgFilterService
     /// <param name="value">Raw attribute value.</param>
     /// <param name="fallback">Value used when the timestamp cannot be parsed.</param>
     /// <returns>The parsed instant.</returns>
-    private static DateTimeOffset ParseXmltvTime(string? value, DateTimeOffset fallback)
+    internal static DateTimeOffset ParseXmltvTime(string? value, DateTimeOffset fallback)
     {
         if (string.IsNullOrWhiteSpace(value))
         {

@@ -88,9 +88,6 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets maximum parallel workers for TMDB enrichment pipeline.</summary>
     public int TmdbMaxConcurrency { get; set; } = 6;
 
-    /// <summary>Gets or sets minutes to suppress retries for titles with no confident TMDB match.</summary>
-    public int TmdbNoMatchTtlMinutes { get; set; } = 180;
-
     // ── EPG / XMLTV filter ─────────────────────────────────────────────────
 
     /// <summary>

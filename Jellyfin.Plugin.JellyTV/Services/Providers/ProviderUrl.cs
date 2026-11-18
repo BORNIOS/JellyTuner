@@ -35,6 +35,25 @@ internal static class ProviderUrl
     /// <returns><c>true</c> si empieza por <c>jtv-provider://</c>.</returns>
     internal static bool IsProviderUrl(string? url) => url is not null && url.StartsWith(Scheme + "://", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Dirección interna equivalente a una dirección directa de un proveedor conocido. Los canales de Plex dados de alta con
+    /// <c>epg.provider.plex.tv/library/parts/{id}?X-Plex-Token=…</c> son el mismo canal del catálogo, pero quedaban fuera de su
+    /// guía y su token fijo caduca.
+    /// </summary>
+    /// <param name="url">Dirección de la fuente.</param>
+    /// <returns>La dirección interna, o <c>null</c> si no es la de un proveedor conocido.</returns>
+    internal static string? FromDirectUrl(string? url)
+    {
+        const string PlexParts = "https://epg.provider.plex.tv/library/parts/";
+        if (url is null || !url.StartsWith(PlexParts, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var id = url[PlexParts.Length..].Split('/', '?', '.')[0];
+        return id.Length > 0 ? Channel("plex", Uri.UnescapeDataString(id)) : null;
+    }
+
     /// <summary>Lee la dirección interna de un canal.</summary>
     /// <param name="url">Dirección a leer.</param>
     /// <param name="provider">Id del proveedor.</param>

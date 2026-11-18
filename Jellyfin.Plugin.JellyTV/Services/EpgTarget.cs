@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Jellyfin.Plugin.JellyTV.Services;
 
 /// <summary>Canal del plugin que debe tener guía.</summary>
@@ -5,4 +7,5 @@ namespace Jellyfin.Plugin.JellyTV.Services;
 /// <param name="Name">Nombre del canal.</param>
 /// <param name="TvgId">tvg-id configurado, si lo hay.</param>
 /// <param name="Country">País del canal (ISO 3166-1 alfa-2), si está definido.</param>
-internal sealed record EpgTarget(string Key, string Name, string? TvgId, string? Country = null);
+/// <param name="ProviderIds">Ids de canal de proveedor de sus fuentes (un canal con un proveedor de respaldo tiene otro tvg-id).</param>
+internal sealed record EpgTarget(string Key, string Name, string? TvgId, string? Country = null, IReadOnlyList<string>? ProviderIds = null);

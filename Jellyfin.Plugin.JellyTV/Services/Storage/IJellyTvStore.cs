@@ -79,4 +79,21 @@ public interface IJellyTvStore
     /// </summary>
     /// <returns>EPG source states ordered by priority.</returns>
     IReadOnlyList<EpgSourceState> LoadEpgSources();
+
+    /// <summary>
+    /// Loads the enrichment results that have not expired yet.
+    /// </summary>
+    /// <returns>Cached matches and no-matches.</returns>
+    IReadOnlyList<EnrichmentCacheEntry> LoadEnrichmentCache();
+
+    /// <summary>
+    /// Stores new enrichment results (replacing older ones with the same key) and drops the expired ones.
+    /// </summary>
+    /// <param name="entries">Results of the last sync.</param>
+    void SaveEnrichmentCache(IReadOnlyList<EnrichmentCacheEntry> entries);
+
+    /// <summary>
+    /// Forgets every enrichment result (sync from scratch).
+    /// </summary>
+    void ClearEnrichmentCache();
 }

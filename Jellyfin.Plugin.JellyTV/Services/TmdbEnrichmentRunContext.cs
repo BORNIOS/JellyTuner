@@ -27,7 +27,8 @@ internal sealed class TmdbEnrichmentRunContext
         TmdbApiKey = tmdbApiKey;
         MaxConcurrency = maxConcurrency;
         NoMatchTtl = noMatchTtl;
-        RateLimiter = new SlidingWindowTmdbRateLimiter(maxRequests: 40, window: TimeSpan.FromSeconds(10));
+        // TMDB ya no aplica el límite de 40 cada 10 s (hoy ~50 por segundo por IP); a 4/s el enriquecimiento diario tardaba 66 min.
+        RateLimiter = new SlidingWindowTmdbRateLimiter(maxRequests: 40, window: TimeSpan.FromSeconds(2));
         TmdbClient = new TmdbClient(httpClient, RateLimiter, logger);
     }
 

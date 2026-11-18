@@ -14,6 +14,7 @@ DvrWindowRegression.Run();
 await GuideIdentityRegression.RunAsync();
 await ProviderRegression.RunAsync();
 I18nRegression.Run();
+EnrichmentCacheRegression.Run();
 if (args.Contains("--live")) { await AutoGuideLiveCheck.RunAsync(); await ProviderRegression.LiveCheckAsync(); }
 
 var relay = new HlsRewriterService(null!, null!, null!, null!, NullLogger<HlsRewriterService>.Instance);

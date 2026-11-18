@@ -6,11 +6,13 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
+using Jellyfin.Plugin.JellyTV.Services.Storage;
 using Jellyfin.Plugin.JellyTV.Services.Tmdb;
 using Microsoft.Extensions.Logging;
 
@@ -25,7 +27,19 @@ namespace Jellyfin.Plugin.JellyTV.Services;
 /// </summary>
 public sealed class TmdbEnrichmentService
 {
+    // Descripción mínima para considerar que la fuente ya trae la ficha del programa.
+    private const int CompleteDescriptionLength = 40;
+
     private static readonly string[] SearchLanguages = ["es-MX", "es-ES", "en-US"];
+
+    // Un título encontrado no cambia de un día a otro; uno sin coincidencia se reintenta antes por si TMDB lo añade.
+    private static readonly TimeSpan MatchTtl = TimeSpan.FromDays(30);
+    private static readonly TimeSpan NoMatchTtl = TimeSpan.FromDays(7);
+
+    // Tope de la etapa: la guía nueva se escribe a tiempo aunque falten títulos; los que quedan se buscan en la siguiente
+    // sincronización (con el caché, solo esos). shortcut: fijo en 45 min, hacerlo ajustable si alguien sincroniza más a menudo.
+    private static readonly TimeSpan EnrichmentBudget = TimeSpan.FromMinutes(45);
+
     private static readonly string[] PreferredOriginalLanguages = ["es", "en", "pt"];
 
     // Saltar contenido que suele ser ruido no cinematográfico en la EPG en vivo.
@@ -75,9 +89,20 @@ public sealed class TmdbEnrichmentService
     }
 
     /// <summary>
-    /// Forgets the titles remembered as "no match", so the next run looks every title up again.
+    /// Forgets every remembered result (matches and "no match"), so the next run looks every title up again.
     /// </summary>
-    internal void ClearCaches() => _negativeCache.Clear();
+    internal void ClearCaches()
+    {
+        _negativeCache.Clear();
+        try
+        {
+            Plugin.Instance?.Storage?.Store.ClearEnrichmentCache();
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn($"[EPG] No se pudo vaciar el caché de enriquecimiento: {ex.Message}");
+        }
+    }
 
     /// <summary>
     /// Creates a run-scoped context that holds shared state (rate limiter, memory cache,
@@ -87,12 +112,35 @@ public sealed class TmdbEnrichmentService
     internal TmdbEnrichmentRunContext CreateRunContext()
     {
         var cfg = Plugin.Instance?.Configuration;
-        return new TmdbEnrichmentRunContext(
+        var ctx = new TmdbEnrichmentRunContext(
             tmdbApiKey: cfg?.TmdbApiKey?.Trim() ?? string.Empty,
             httpClient: _httpClientFactory.CreateClient("JellyTV"),
             maxConcurrency: Math.Clamp(cfg?.TmdbMaxConcurrency ?? 6, 1, 24),
-            noMatchTtl: TimeSpan.FromMinutes(Math.Clamp(cfg?.TmdbNoMatchTtlMinutes ?? 180, 5, 1440)),
+            noMatchTtl: NoMatchTtl,
             logger: _logger);
+
+        // Lo que se encontró en sincronizaciones anteriores: sin esto cada día se repetían ~16 000 consultas a TMDB (66 min).
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            foreach (var entry in Plugin.Instance?.Storage?.Store.LoadEnrichmentCache() ?? [])
+            {
+                if (entry.Payload is null)
+                {
+                    _negativeCache.MarkNoMatch(entry.Key, now, entry.ExpiresAt - now);
+                }
+                else if (JsonSerializer.Deserialize<TmdbMetadata>(entry.Payload) is { IsMatch: true } meta)
+                {
+                    ctx.MemoryCache[entry.Key] = meta;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn($"[EPG] No se pudo leer el caché de enriquecimiento: {ex.Message}");
+        }
+
+        return ctx;
     }
 
     /// <summary>
@@ -153,93 +201,133 @@ public sealed class TmdbEnrichmentService
             return stats;
         }
 
-        int enrichedCount = 0, skippedCount = 0, memoryCacheHitCount = 0;
+        int enrichedCount = 0, skippedCount = 0, memoryCacheHitCount = 0, completeCount = 0;
         int negativeCacheSkipCount = 0, noMatchCount = 0, errorCount = 0, fallbackCount = 0;
+        var learned = new ConcurrentBag<EnrichmentCacheEntry>();
 
-        await Parallel.ForEachAsync(
-            groups,
-            new ParallelOptions { MaxDegreeOfParallelism = ctx.MaxConcurrency, CancellationToken = ct },
-            async (kv, token) =>
-            {
-                var normalizedTitle = kv.Key;
-                var recList = kv.Value;
-                var item = ToItem(recList[0].Data, recList[0]);
-                try
+        // Lo que se emite antes va primero: si se acaba el tiempo, lo que falta es lo más lejano.
+        var ordered = groups.OrderBy(static g => g.Value.Min(static r => StartOf(r))).ToList();
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(EnrichmentBudget);
+        try
+        {
+            await Parallel.ForEachAsync(
+                ordered,
+                new ParallelOptions { MaxDegreeOfParallelism = ctx.MaxConcurrency, CancellationToken = budget.Token },
+                async (kv, token) =>
                 {
-                    if (ShouldSkip(item.Title))
+                    var normalizedTitle = kv.Key;
+                    var recList = kv.Value;
+                    var item = ToItem(recList[0].Data, recList[0]);
+                    try
                     {
-                        Interlocked.Increment(ref skippedCount);
-                        return;
-                    }
-
-                    // TMDB solo aporta valor en canales generales/cine; en deportivos/noticias/kids
-                    // el riesgo de reclasificar (p. ej. "movie/Terror" en un debate) es demasiado alto.
-                    var representative = recList[0];
-                    var wantsTmdb = representative.Kind is ChannelKind.General or ChannelKind.Movies;
-
-                    var meta = TmdbMetadata.NoMatch;
-                    if (wantsTmdb)
-                    {
-                        if (ctx.MemoryCache.TryGetValue(normalizedTitle, out var cached))
+                        if (ShouldSkip(item.Title))
                         {
-                            Interlocked.Increment(ref memoryCacheHitCount);
-                            meta = cached;
+                            Interlocked.Increment(ref skippedCount);
+                            return;
                         }
-                        else if (_negativeCache.ShouldSkip(normalizedTitle, DateTimeOffset.UtcNow))
-                        {
-                            Interlocked.Increment(ref negativeCacheSkipCount);
-                            meta = TmdbMetadata.NoMatch;
-                            ctx.MemoryCache[normalizedTitle] = meta;
-                        }
-                        else
-                        {
-                            meta = await LookupTmdbAsync(item, ctx.TmdbApiKey, ctx.TmdbClient, token).ConfigureAwait(false);
 
-                            // TMDB no dio un resultado confiable: se prueba con lo que Jellyfin ya sabe buscar y con TVmaze.
-                            if (!meta.IsMatch)
+                        // TMDB solo aporta valor en canales generales/cine; en deportivos/noticias/kids
+                        // el riesgo de reclasificar (p. ej. "movie/Terror" en un debate) es demasiado alto.
+                        var representative = recList[0];
+                        var wantsTmdb = representative.Kind is ChannelKind.General or ChannelKind.Movies;
+
+                        // La fuente ya trae imagen y ficha en cada emisión: no hace falta preguntar a nadie.
+                        if (wantsTmdb && recList.TrueForAll(static r => IsComplete(r.Data)))
+                        {
+                            wantsTmdb = false;
+                            Interlocked.Increment(ref completeCount);
+                        }
+
+                        var meta = TmdbMetadata.NoMatch;
+                        if (wantsTmdb)
+                        {
+                            if (ctx.MemoryCache.TryGetValue(normalizedTitle, out var cached))
                             {
-                                meta = await _fallback.LookupAsync(item, token).ConfigureAwait(false);
-                                if (meta.IsMatch)
+                                Interlocked.Increment(ref memoryCacheHitCount);
+                                meta = cached;
+                            }
+                            else if (_negativeCache.ShouldSkip(normalizedTitle, DateTimeOffset.UtcNow))
+                            {
+                                Interlocked.Increment(ref negativeCacheSkipCount);
+                                meta = TmdbMetadata.NoMatch;
+                                ctx.MemoryCache[normalizedTitle] = meta;
+                            }
+                            else
+                            {
+                                meta = await LookupTmdbAsync(item, ctx.TmdbApiKey, ctx.TmdbClient, token).ConfigureAwait(false);
+
+                                // TMDB no dio un resultado confiable: se prueba con lo que Jellyfin ya sabe buscar y con TVmaze.
+                                if (!meta.IsMatch)
                                 {
-                                    Interlocked.Increment(ref fallbackCount);
-                                    if (_logger.IsEnabled(LogLevel.Debug))
+                                    meta = await _fallback.LookupAsync(item, token).ConfigureAwait(false);
+                                    if (meta.IsMatch)
                                     {
-                                        _logger.LogDebug("[JellyTV] Enrich '{Title}' resuelto por {Source}", item.Title, meta.SourceName);
+                                        Interlocked.Increment(ref fallbackCount);
+                                        if (_logger.IsEnabled(LogLevel.Debug))
+                                        {
+                                            _logger.LogDebug("[JellyTV] Enrich '{Title}' resuelto por {Source}", item.Title, meta.SourceName);
+                                        }
                                     }
                                 }
-                            }
 
-                            ctx.MemoryCache[normalizedTitle] = meta;
-                            if (!meta.IsMatch)
-                            {
-                                _negativeCache.MarkNoMatch(normalizedTitle, DateTimeOffset.UtcNow, ctx.NoMatchTtl);
-                                Interlocked.Increment(ref noMatchCount);
+                                ctx.MemoryCache[normalizedTitle] = meta;
+                                var now = DateTimeOffset.UtcNow;
+                                if (!meta.IsMatch)
+                                {
+                                    _negativeCache.MarkNoMatch(normalizedTitle, now, ctx.NoMatchTtl);
+                                    Interlocked.Increment(ref noMatchCount);
+                                    learned.Add(new EnrichmentCacheEntry(normalizedTitle, null, now + ctx.NoMatchTtl));
+                                }
+                                else
+                                {
+                                    learned.Add(new EnrichmentCacheEntry(normalizedTitle, JsonSerializer.Serialize(meta), now + MatchTtl));
+                                }
                             }
                         }
-                    }
 
-                    var effectiveMeta = wantsTmdb && meta.IsMatch ? meta : null;
+                        var effectiveMeta = wantsTmdb && meta.IsMatch ? meta : null;
 
-                    foreach (var rec in recList)
-                    {
-                        var rewritten = RewriteProgrammeFragment(rec, effectiveMeta);
-                        if (rewritten is not null)
+                        foreach (var rec in recList)
                         {
-                            rec.Xml = rewritten;
-                            Interlocked.Increment(ref enrichedCount);
+                            var rewritten = RewriteProgrammeFragment(rec, effectiveMeta);
+                            if (rewritten is not null)
+                            {
+                                rec.Xml = rewritten;
+                                Interlocked.Increment(ref enrichedCount);
+                            }
                         }
                     }
-                }
-                catch (OperationCanceledException)
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "[JellyTV] TmdbEnrich: error enriching '{Title}'", item.Title);
+                        Interlocked.Increment(ref errorCount);
+                    }
+                }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            stats.BudgetExhausted = true;
+            PluginLog.Warn($"[EPG] Enriquecimiento: se agotaron los {EnrichmentBudget.TotalMinutes:0} min; los títulos que faltan se buscan en la próxima sincronización.");
+        }
+        finally
+        {
+            try
+            {
+                if (!learned.IsEmpty)
                 {
-                    throw;
+                    Plugin.Instance?.Storage?.Store.SaveEnrichmentCache(learned.ToList());
                 }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "[JellyTV] TmdbEnrich: error enriching '{Title}'", item.Title);
-                    Interlocked.Increment(ref errorCount);
-                }
-            }).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Warn($"[EPG] No se pudo guardar el caché de enriquecimiento: {ex.Message}");
+            }
+        }
 
         stats.Enriched = enrichedCount;
         stats.SkippedByHeuristics = skippedCount;
@@ -248,6 +336,7 @@ public sealed class TmdbEnrichmentService
         stats.NoMatch = noMatchCount;
         stats.Errors = errorCount;
         stats.FallbackMatches = fallbackCount;
+        stats.AlreadyComplete = completeCount;
         stats.TmdbRequests = ctx.TmdbClient.Metrics.Requests;
         stats.Retries = ctx.TmdbClient.Metrics.Retries;
 
@@ -265,6 +354,14 @@ public sealed class TmdbEnrichmentService
 
         return stats;
     }
+
+    // Imagen y una descripción con contenido: lo que TMDB añadiría ya está.
+    private static bool IsComplete(EpgProgrammeData data)
+        => !string.IsNullOrWhiteSpace(data.ExistingIconUrl)
+            && (data.Description?.Trim().Length ?? 0) >= CompleteDescriptionLength;
+
+    private static DateTimeOffset StartOf(XmlProgrammeRecord record)
+        => EpgFilterService.ParseXmltvTime(record.Start, DateTimeOffset.MaxValue);
 
     /// <summary>
     /// Reescribe un &lt;programme&gt; según el contexto:

@@ -44,4 +44,14 @@ public sealed class EpgEnrichmentStats
 
     /// <summary>Gets or sets the number of programmes that received changes.</summary>
     public int Saved { get; set; }
+
+    /// <summary>
+    /// Gets or sets the titles whose programmes already had an image and a description, so no lookup was made.
+    /// </summary>
+    public int AlreadyComplete { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the stage stopped at its time budget before every title was looked up.
+    /// </summary>
+    public bool BudgetExhausted { get; set; }
 }

@@ -439,6 +439,17 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         {
             ch.EnsureMigratedSources();
 
+            // Una dirección directa de un proveedor pasa a su dirección interna: entra en la guía del proveedor y se abre con token fresco.
+            foreach (var source in ch.Sources)
+            {
+                if (Services.Providers.ProviderUrl.FromDirectUrl(source.Url) is { } internalUrl)
+                {
+                    source.Url = internalUrl;
+                    source.Type = ChannelEntry.FastType;
+                    changed = true;
+                }
+            }
+
             // El tvg-id de un canal del catálogo es el id del proveedor; si quedó guardada la dirección interna nunca emparejaría con la guía.
             if (Services.Providers.ProviderUrl.TryParseChannel(ch.TvgId, out _, out var providerChannelId))
             {

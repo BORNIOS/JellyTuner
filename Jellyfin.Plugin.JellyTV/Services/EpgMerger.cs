@@ -43,7 +43,7 @@ internal static class EpgMerger
         var coverage = Math.Min(coveredHours, 168) / 168.0;
         var volume = Math.Min(candidate.Items.Count, 200) / 200.0;
         var rich = candidate.Items.Count(static i => i.HasDescription) / (double)candidate.Items.Count;
-        var method = candidate.Method is "tvg-id" or "propia" ? 1.0 : 0.85;
+        var method = candidate.Method is "tvg-id" or "propia" or "proveedor" ? 1.0 : 0.85;
         return (0.55 * coverage) + (0.15 * volume) + (0.2 * rich) + (0.1 * method) + (candidate.IsOwn ? 0.15 : 0);
     }
 

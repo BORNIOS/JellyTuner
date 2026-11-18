@@ -23,6 +23,7 @@ public sealed class JsonFileStore : IJellyTvStore
     private const string EpgProgrammesFileName = "epg-programmes.json";
     private const string EpgStatusFileName = "epg-status.json";
     private const string LegacyFileName = "store.json";
+    private const string EnrichmentCacheFileName = "enrichment-cache.json";
     private const int MaxHealthEvents = 5000;
 
     private static readonly JsonSerializerOptions Options = new()
@@ -221,6 +222,45 @@ public sealed class JsonFileStore : IJellyTvStore
         => (Read<List<EpgSourceState>>(EpgStatusFileName) ?? new List<EpgSourceState>())
             .OrderBy(item => item.Priority)
             .ToArray();
+
+    /// <inheritdoc/>
+    public IReadOnlyList<EnrichmentCacheEntry> LoadEnrichmentCache()
+    {
+        lock (_lock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            return (Read<List<EnrichmentCacheEntry>>(EnrichmentCacheFileName) ?? new List<EnrichmentCacheEntry>())
+                .Where(entry => entry.ExpiresAt > now)
+                .ToArray();
+        }
+    }
+
+    /// <inheritdoc/>
+    public void SaveEnrichmentCache(IReadOnlyList<EnrichmentCacheEntry> entries)
+    {
+        lock (_lock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var byKey = (Read<List<EnrichmentCacheEntry>>(EnrichmentCacheFileName) ?? new List<EnrichmentCacheEntry>())
+                .Where(entry => entry.ExpiresAt > now)
+                .ToDictionary(entry => entry.Key, StringComparer.Ordinal);
+            foreach (var entry in entries)
+            {
+                byKey[entry.Key] = entry;
+            }
+
+            Write(EnrichmentCacheFileName, byKey.Values.ToList());
+        }
+    }
+
+    /// <inheritdoc/>
+    public void ClearEnrichmentCache()
+    {
+        lock (_lock)
+        {
+            File.Delete(Path.Combine(Folder, EnrichmentCacheFileName));
+        }
+    }
 
     private T? Read<T>(string fileName)
         where T : class

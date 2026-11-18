@@ -143,6 +143,29 @@ internal static class ProviderRegression
         broken.Channels.Add(new ChannelEntry { Name = "X", TvgId = ProviderUrl.Channel("pluto", "abc123"), Url = ProviderUrl.Channel("pluto", "abc123"), Type = ChannelEntry.FastType });
         Check(Jellyfin.Plugin.JellyTV.Plugin.NormalizeChannels(broken, persist: false) && broken.Channels[0].TvgId == "abc123", "un tvg-id guardado como dirección interna vuelve a ser el id del proveedor");
 
+        // Un canal de Plex dado de alta con la dirección directa (token fijo) pasa a la interna: entra en la guía del proveedor.
+        var legacy = new PluginConfiguration();
+        legacy.Channels.Add(new ChannelEntry
+        {
+            Name = "Kanal D Drama",
+            TvgId = "KANALD.uy",
+            Sources =
+            [
+                new ChannelSource { Url = "https://oficial.example/kanald.m3u8" },
+                new ChannelSource { Url = $"https://epg.provider.plex.tv/library/parts/{plexId}/?X-Plex-Token=abc", Type = ChannelEntry.DirectType },
+            ]
+        });
+        Check(Jellyfin.Plugin.JellyTV.Plugin.NormalizeChannels(legacy, persist: false)
+            && legacy.Channels[0].Sources[1].Url == channelUrl && legacy.Channels[0].Sources[1].Type == ChannelEntry.FastType
+            && legacy.Channels[0].Sources[0].Url == "https://oficial.example/kanald.m3u8",
+            "la dirección directa de Plex pasa a la interna y la oficial no se toca");
+        Check(ProviderUrl.FromDirectUrl($"https://epg.provider.plex.tv/library/parts/{plexId}.m3u8?X-Plex-Token=t") == channelUrl && ProviderUrl.FromDirectUrl("https://example.com/library/parts/x") is null, "solo las direcciones de partes de Plex se convierten");
+
+        // La guía del proveedor empareja por el id de la fuente aunque el tvg-id del canal sea el de otra guía.
+        var targets = Jellyfin.Plugin.JellyTV.Services.EpgFilterService.BuildTargets(legacy);
+        var match = Jellyfin.Plugin.JellyTV.Services.EpgChannelMatcher.Match(targets, [new Jellyfin.Plugin.JellyTV.Services.EpgSourceChannel(plexId, ["Vive Kanal D Drama"], "MX")]);
+        Check(match.TryGetValue(plexId, out var byProvider) && byProvider.Key == "KANALD.uy" && byProvider.Method == "proveedor", "la guía del proveedor llega al canal por el id de su fuente de respaldo");
+
         Console.WriteLine("PASS: proveedores FAST (Pluto, Plex, Tubi, Runtime) -> canales, guía XMLTV, direcciones internas e importación.");
     }
 
