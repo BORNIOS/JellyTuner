@@ -74,6 +74,16 @@ public sealed class ChannelIdentityService : IDisposable
         }
     }
 
+    /// <summary>Gives a catalog channel without identity the one its provider already knows (name and country).</summary>
+    /// <param name="channel">Channel to update.</param>
+    public static void EnsureProviderIdentity(ChannelEntry channel)
+    {
+        if (channel.Identity is null && channel.Sources.Any(static s => Providers.ProviderUrl.IsProviderUrl(s.Url)))
+        {
+            channel.Identity = new ChannelIdentity { Name = channel.Name, Country = channel.Country, Confirmed = false };
+        }
+    }
+
     /// <summary>
     /// The iptv-org channel behind an id (for the guide mapping), or <c>null</c> when it is unknown.
     /// </summary>
@@ -157,6 +167,8 @@ public sealed class ChannelIdentityService : IDisposable
         foreach (var channel in channels)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // Un canal del catálogo siempre tiene identidad: la del propio proveedor, aunque iptv-org no lo conozca.
+            EnsureProviderIdentity(channel);
             var incomplete = channel.Identity is null
                 || string.IsNullOrWhiteSpace(channel.LogoUrl)
                 || string.IsNullOrWhiteSpace(channel.TvgId)

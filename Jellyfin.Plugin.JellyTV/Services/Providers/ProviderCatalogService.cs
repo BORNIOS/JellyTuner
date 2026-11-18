@@ -146,6 +146,12 @@ internal sealed class ProviderCatalogService
             imported++;
         }
 
+        // Importado o añadido como respaldo, el canal ya trae la identidad del proveedor (nombre y país).
+        foreach (var ch in config.Channels)
+        {
+            Identity.ChannelIdentityService.EnsureProviderIdentity(ch);
+        }
+
         var guideUrl = ProviderUrl.Guide(provider.Id);
         var guideAdded = imported + backedUp > 0 && !config.EpgSources.Any(s => string.Equals(s.Url, guideUrl, StringComparison.Ordinal));
         if (guideAdded)

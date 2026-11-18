@@ -446,6 +446,12 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                 changed = true;
             }
 
+            if (ch.Identity is null)
+            {
+                Services.Identity.ChannelIdentityService.EnsureProviderIdentity(ch);
+                changed |= ch.Identity is not null;
+            }
+
             var valid = ch.Sources.Where(s => !string.IsNullOrWhiteSpace(s.Url)).ToList();
             if (valid.Count != ch.Sources.Count)
             {
