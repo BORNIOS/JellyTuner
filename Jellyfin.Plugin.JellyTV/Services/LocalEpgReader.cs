@@ -64,12 +64,16 @@ internal static class LocalEpgReader
         EnsureLoaded();
         lock (Gate)
         {
-            if (!ProgrammesByChannel.TryGetValue(key, out var all) || all.Count == 0)
+            // El relleno "No Data" no es guía: un canal que solo tiene eso aparece sin guía en el panel.
+            var real = ProgrammesByChannel.TryGetValue(key, out var all)
+                ? all.Where(static p => !EpgClassifier.IsPlaceholder(p.Title, p.Description)).ToList()
+                : [];
+            if (real.Count == 0)
             {
                 return new EpgCoverage(0, null, null);
             }
 
-            return new EpgCoverage(all.Count, all.Min(static p => p.StartUtc), all.Max(static p => p.EndUtc));
+            return new EpgCoverage(real.Count, real.Min(static p => p.StartUtc), real.Max(static p => p.EndUtc));
         }
     }
 
