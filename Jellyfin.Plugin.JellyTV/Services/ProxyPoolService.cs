@@ -181,14 +181,25 @@ public sealed class ProxyPoolService
     {
         var wanted = NormalizeCountry(country);
         var now = DateTimeOffset.UtcNow;
-        var available = (Plugin.Instance?.Configuration?.Proxies ?? [])
+        var ofCountry = (Plugin.Instance?.Configuration?.Proxies ?? [])
             .Where(p => p.IsEnabled && !string.IsNullOrWhiteSpace(p.Host) && string.Equals(NormalizeCountry(p.Country), wanted, StringComparison.Ordinal))
             .OrderBy(static p => $"{p.Host}:{p.Port}", StringComparer.Ordinal)
+            .ToList();
+        var available = ofCountry
             .Where(p => !_failedAt.TryGetValue($"{p.Host}:{p.Port}", out var failedAt) || (now - failedAt) > ProxyCooldown)
             .ToList();
-        if (wanted.Length == 0 || available.Count == 0)
+        if (wanted.Length == 0 || ofCountry.Count == 0)
         {
             return [];
+        }
+
+        if (available.Count == 0)
+        {
+            // Todos en enfriamiento: sin esto un solo fallo del único proxy de un país dejaba 5 min sin poder abrir ni comprobar
+            // ninguno de sus canales. Se reintenta el que falló hace más tiempo.
+            var oldest = ofCountry.MinBy(p => _failedAt.TryGetValue($"{p.Host}:{p.Port}", out var failedAt) ? failedAt : DateTimeOffset.MinValue)!;
+            var key = $"{oldest.Host}:{oldest.Port}";
+            return [(key, _pool.GetOrAdd(key, _ => BuildPair(oldest)).AutoRedirect)];
         }
 
         // The proxies that answered recently go first, so a pool with dead entries does not make every stream wait for
