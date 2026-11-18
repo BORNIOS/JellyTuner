@@ -35,6 +35,7 @@ internal sealed class AutoGuideCatalog
     private readonly IHttpClientFactory _httpClientFactory;
     private Dictionary<string, List<string>> _main = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, List<string>> _fallback = new(StringComparer.OrdinalIgnoreCase);
+    private System.Collections.Concurrent.ConcurrentDictionary<string, bool> _probed = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _loadedAt;
     private DateTimeOffset _failedAt;
 
@@ -56,6 +57,10 @@ internal sealed class AutoGuideCatalog
             {
                 urls.AddRange(files.Select(static f => MainBase + "files/" + f));
             }
+            else if (await MainHasUnlistedAsync(country, ct).ConfigureAwait(false) is { } unlisted)
+            {
+                urls.Add(MainBase + "files/" + unlisted);
+            }
             else if (_fallback.TryGetValue(country == "GB" ? "UK" : country, out var spare))
             {
                 // El índice de respaldo usa UK donde ISO dice GB.
@@ -64,6 +69,38 @@ internal sealed class AutoGuideCatalog
         }
 
         return urls.Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    // La página de guías no lista todos los países que publica (AR, CO, CL, EC, PE, UY existen y no aparecen): se pregunta por
+    // el archivo directamente y la respuesta se recuerda hasta que se vuelve a leer el índice.
+    private async Task<string?> MainHasUnlistedAsync(string country, CancellationToken ct)
+    {
+        if (country.Length != 2 || !country.All(char.IsAsciiLetter))
+        {
+            return null;
+        }
+
+        var file = $"epg-{country.ToLowerInvariant()}.xml.gz";
+        if (_probed.TryGetValue(country, out var known))
+        {
+            return known ? file : null;
+        }
+
+        bool exists;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Head, MainBase + "files/" + file);
+            using var response = await _httpClientFactory.CreateClient("JellyTV").SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            exists = response.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            // Sin respuesta no se recuerda nada: se vuelve a intentar en la próxima sincronización.
+            return null;
+        }
+
+        _probed[country] = exists;
+        return exists ? file : null;
     }
 
     private static Dictionary<string, List<string>> Parse(string html, Regex pattern)
@@ -112,6 +149,7 @@ internal sealed class AutoGuideCatalog
             {
                 _main = main;
                 _fallback = fallback;
+                _probed = new(StringComparer.OrdinalIgnoreCase);
                 _loadedAt = DateTimeOffset.UtcNow;
             }
             else

@@ -53,6 +53,17 @@ internal static class AutoGuideRegression
                 Console.WriteLine($"PASS automatic guide ({label}) pairs {key}");
             }
         }
+
+        // El prefijo de un país que no es ruido ("CO - ") ya no deja el nombre bajo el umbral (antes 0.85 frente a 0.9).
+        var colombia = EpgChannelMatcher.Match(
+            [new EpgTarget("WinPlusFutbol.co", "Win Sports +", "WinPlusFutbol.co", "CO")],
+            [new EpgSourceChannel("WinSports+.co", ["CO - Win Sports+"], "CO"), new EpgSourceChannel("WinSports.co", ["CO - Win Sports"], "CO")]);
+        if (!colombia.TryGetValue("WinSports+.co", out var plus) || plus.Key != "WinPlusFutbol.co" || colombia.ContainsKey("WinSports.co"))
+        {
+            throw new InvalidOperationException("automatic guide (iptv-epg.org) did not pair Win Sports + through the CO - prefix");
+        }
+
+        Console.WriteLine("PASS automatic guide (iptv-epg.org) pairs Win Sports + despite the country prefix");
     }
 }
 

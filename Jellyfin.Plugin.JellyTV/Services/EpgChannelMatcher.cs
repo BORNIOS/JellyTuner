@@ -53,6 +53,12 @@ internal static class EpgChannelMatcher
     // "Canal TUDN (México)" también es "Canal TUDN" y su paréntesis es otro nombre posible: las guías públicas añaden país o emisora entre paréntesis.
     private static IEnumerable<string> NameVariants(string name)
     {
+        // iptv-epg.org antepone el país ("CO - Win Sports+"): ese "co" contaba como palabra y dejaba la similitud bajo el umbral.
+        if (name.Length > 5 && char.IsAsciiLetterUpper(name[0]) && char.IsAsciiLetterUpper(name[1]) && name.AsSpan(2).StartsWith(" - ", StringComparison.Ordinal))
+        {
+            name = name[5..].Trim();
+        }
+
         yield return name;
         var stripped = System.Text.RegularExpressions.Regex.Replace(name, @"\([^)]*\)", " ", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Trim();
         if (stripped.Length > 0 && !string.Equals(stripped, name, StringComparison.Ordinal))

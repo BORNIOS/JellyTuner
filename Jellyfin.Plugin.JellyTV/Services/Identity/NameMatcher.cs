@@ -95,7 +95,8 @@ internal static class NameMatcher
                 continue;
             }
 
-            sb.Append(char.IsLetterOrDigit(ch) ? char.ToLowerInvariant(ch) : ' ');
+            // "+" distingue canales ("Win Sports+" no es "Win Sports", "ESPN+" no es "ESPN"): cuenta como palabra.
+            sb.Append(ch == '+' ? " plus " : char.IsLetterOrDigit(ch) ? char.ToLowerInvariant(ch) : ' ');
         }
 
         return sb.ToString()
