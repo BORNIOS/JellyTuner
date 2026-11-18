@@ -206,18 +206,15 @@ internal sealed class ProviderCatalogService
     internal async Task WriteGuideAsync(PluginConfiguration config, string providerId, string path, CancellationToken cancellationToken)
     {
         var provider = Get(providerId) ?? throw new InvalidOperationException("Proveedor desconocido: " + providerId);
-        var sources = config.Channels
-            .SelectMany(static c => c.Sources)
-            .Where(s => IsChannelOf(s.Url, providerId))
-            .ToList();
         var nameById = new Dictionary<string, string>(StringComparer.Ordinal);
+        var exitById = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var channel in config.Channels)
         {
             foreach (var source in channel.Sources.Where(s => IsChannelOf(s.Url, providerId)))
             {
-                if (ProviderUrl.TryParseChannel(source.Url, out _, out var id) && id.Length > 0)
+                if (ProviderUrl.TryParseChannel(source.Url, out _, out var id) && id.Length > 0 && nameById.TryAdd(id, channel.Name))
                 {
-                    nameById.TryAdd(id, channel.Name);
+                    exitById[id] = UpstreamClientService.RequiresExit(source.ExitCountry) ? source.ExitCountry!.Trim().ToUpperInvariant() : string.Empty;
                 }
             }
         }
@@ -230,18 +227,33 @@ internal sealed class ProviderCatalogService
             return;
         }
 
-        // Todos los canales importados de un proveedor salen por el mismo país: es el catálogo con el que se importaron.
-        var exit = sources.Select(static s => s.ExitCountry).FirstOrDefault(static c => UpstreamClientService.RequiresExit(c));
-        var catalog = nameById.Count == 0 ? [] : await ListAsync(provider, exit, refresh: false, cancellationToken).ConfigureAwait(false);
-        var channels = catalog.Where(c => nameById.ContainsKey(c.Id)).ToList();
-
-        // Un canal que no está en el catálogo que ve este servidor (Plex enseña el de su país) sigue teniendo guía: se pide igual.
-        channels.AddRange(nameById.Where(kv => !channels.Exists(c => c.Id == kv.Key)).Select(static kv => new ProviderChannel(kv.Key, kv.Value, null, null, null, null, null)));
-        channels.AddRange(linked.Select(static l => new ProviderChannel(l.GuideId, l.Name, null, null, null, null, null)));
-        IReadOnlyList<ProviderProgramme> programmes;
-        using (var lease = Lease(exit, "provider:" + provider.Id))
+        // Cada canal se pide por el país de salida de su fuente: el catálogo y la guía de Pluto o Plex dependen del país, y un canal
+        // de México pedido por la salida de EE. UU. vuelve vacío. Los enlazados por identidad van con los que no usan salida.
+        var channels = new List<ProviderChannel>();
+        var programmes = new List<ProviderProgramme>();
+        var groups = nameById.Keys.GroupBy(id => exitById[id]).ToDictionary(static g => g.Key, static g => g.ToList(), StringComparer.Ordinal);
+        if (linked.Count > 0)
         {
-            programmes = await provider.GetProgrammesAsync(lease.Client, channels, GuideHours, cancellationToken).ConfigureAwait(false);
+            groups.TryAdd(string.Empty, []);
+        }
+
+        foreach (var (exitKey, ids) in groups)
+        {
+            var exit = exitKey.Length == 0 ? null : exitKey;
+            var catalog = ids.Count == 0 ? [] : await ListAsync(provider, exit, refresh: false, cancellationToken).ConfigureAwait(false);
+            var group = catalog.Where(c => ids.Contains(c.Id)).ToList();
+
+            // Un canal que no está en el catálogo que ve este servidor (Plex enseña el de su país) sigue teniendo guía: se pide igual.
+            group.AddRange(ids.Where(id => !group.Exists(c => c.Id == id)).Select(id => new ProviderChannel(id, nameById[id], null, null, null, null, null)));
+            if (exit is null)
+            {
+                group.AddRange(linked.Select(static l => new ProviderChannel(l.GuideId, l.Name, null, null, null, null, null)));
+            }
+
+            using var lease = Lease(exit, "provider:" + provider.Id);
+            programmes.AddRange(await provider.GetProgrammesAsync(lease.Client, group, GuideHours, cancellationToken).ConfigureAwait(false));
+            channels.AddRange(group);
+            PluginLog.Info($"[PROVIDER] {provider.Name}: salida {exit ?? "local"} → {group.Count} canal(es), {catalog.Count} en su catálogo.");
         }
 
         // Los enlazados se publican con el tvg-id del canal, así la guía le llega por id.
