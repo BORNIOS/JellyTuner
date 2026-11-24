@@ -33,6 +33,7 @@ public sealed class PostgresSchemaStore : IJellyTunerStore
     private readonly Type _requestType;
     private readonly Type _migrationType;
     private readonly Type _parameterType;
+    private readonly string _prefix;
     private object? _schema;
 
     /// <summary>
@@ -42,14 +43,21 @@ public sealed class PostgresSchemaStore : IJellyTunerStore
     /// <param name="contract">Schema-host contract type.</param>
     /// <param name="pluginId">Owning plugin identifier.</param>
     public PostgresSchemaStore(object host, Type contract, Guid pluginId)
+        : this(host, contract, pluginId, "jellytuner")
     {
+    }
+
+    // El prefijo nombra el esquema (<prefijo>_<guid>) y las tablas de payload (<prefijo>_proxy…): JellyTV usaba "jellytv".
+    private PostgresSchemaStore(object host, Type contract, Guid pluginId, string prefix)
+    {
+        _prefix = prefix;
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _hostContract = contract ?? throw new ArgumentNullException(nameof(contract));
         var assembly = contract.Assembly;
         _requestType = RequireType(assembly, "Jellyfin.Database.Providers.Postgres.Api.PluginSchemaRequest");
         _migrationType = RequireType(assembly, "Jellyfin.Database.Providers.Postgres.Api.PluginSchemaMigration");
         _parameterType = RequireType(assembly, "Jellyfin.Database.Providers.Postgres.Api.PluginSqlParameter");
-        SchemaName = "jellytuner_" + pluginId.ToString("N");
+        SchemaName = prefix + "_" + pluginId.ToString("N");
         PluginId = pluginId;
     }
 
@@ -95,18 +103,59 @@ public sealed class PostgresSchemaStore : IJellyTunerStore
     public JellyTunerStoreSnapshot? Load()
     {
         EnsureReady();
-        var json = Query<string>(
-            "SELECT jsonb_build_object(" +
-            "'Channels', coalesce((SELECT jsonb_agg(jsonb_build_object('id', channel_id, 'name', name, 'category', category, 'logoUrl', logo_url, 'tvgId', tvg_id, 'tvgName', tvg_name, 'country', country, 'epgPageUrl', epg_page_url, 'isEnabled', is_enabled, 'autoDisabled', auto_disabled, 'userAgent', user_agent, 'customHeaders', custom_headers, 'type', default_type, 'sortOrder', sort_order, 'identity', identity)) FROM channel), '[]'::jsonb), " +
-            "'Sources', coalesce((SELECT jsonb_agg(jsonb_build_object('id', source_id, 'channelId', channel_id, 'priority', priority, 'label', label, 'url', url, 'type', source_type, 'sessionToken', session_token, 'isEnabled', is_enabled, 'exitCountry', exit_country)) FROM channel_source), '[]'::jsonb), " +
-            "'Statuses', coalesce((SELECT jsonb_agg(jsonb_build_object('sourceId', source_id, 'isAlive', is_alive, 'lastError', last_error, 'lastCheckedAt', last_checked_at)) FROM source_status), '[]'::jsonb), " +
-            "'Proxies', coalesce((SELECT jsonb_agg(payload) FROM jellytuner_proxy), '[]'::jsonb), " +
-            "'EpgSources', coalesce((SELECT jsonb_agg(jsonb_build_object('id', source_id, 'name', name, 'url', url, 'isEnabled', is_enabled, 'lastSyncedAt', synced_at, 'lastSyncSummary', summary, 'lastSyncError', error)) FROM epg_source_state), '[]'::jsonb), " +
-            "'StalkerPortals', coalesce((SELECT jsonb_agg(payload) FROM jellytuner_stalker_portal), '[]'::jsonb), " +
-            "'XtreamAccounts', coalesce((SELECT jsonb_agg(payload) FROM jellytuner_xtream_account), '[]'::jsonb))::text",
-            static reader => reader.Read() ? reader.GetString(0) : string.Empty);
+        return BuildSnapshot(Query(LoadSql(static _ => true, tolerant: false), static reader => reader.Read() ? reader.GetString(0) : string.Empty));
+    }
 
-        return BuildSnapshot(json);
+    /// <summary>
+    /// Reads, without modifying it, the data that JellyTV (the plugin's previous name) left in its own private schema.
+    /// </summary>
+    /// <param name="legacyPluginId">JellyTV plugin identifier, owner of its schema.</param>
+    /// <param name="legacyPrefix">JellyTV schema and payload-table prefix.</param>
+    /// <returns>The legacy snapshot, or <c>null</c> when that schema does not exist.</returns>
+    public JellyTunerStoreSnapshot? LoadLegacy(Guid legacyPluginId, string legacyPrefix)
+    {
+        EnsureReady();
+        var legacy = new PostgresSchemaStore(_host, _hostContract, legacyPluginId, legacyPrefix);
+
+        // El host crea el esquema que se le pide abrir: solo se abre si ya existe, para no dejar uno vacío a nombre de JellyTV.
+        if (!Query("SELECT to_regnamespace(CAST(@name AS text)) IS NOT NULL", static reader => reader.Read() && reader.GetBoolean(0), Param("name", legacy.SchemaName)))
+        {
+            return null;
+        }
+
+        // Sin migraciones: el esquema es de JellyTV y una versión vieja puede no tener todas las tablas y columnas de hoy.
+        legacy._schema = legacy.InvokeTask("OpenSchemaAsync", Activator.CreateInstance(_requestType, legacyPluginId, legacy.SchemaName, false)!, CancellationToken.None);
+        var sql = legacy.LoadSql(
+            table => legacy.Query("SELECT to_regclass(CAST(@table AS text)) IS NOT NULL", static reader => reader.Read() && reader.GetBoolean(0), Param("table", table)),
+            tolerant: true);
+        return BuildSnapshot(legacy.Query(sql, static reader => reader.Read() ? reader.GetString(0) : string.Empty));
+    }
+
+    // Consulta de Load: clave del JSON = columna. En modo tolerante (esquema de JellyTV) una tabla ausente da [] y una columna
+    // ausente se omite (to_jsonb(fila)->'col' es NULL y se quita), así el modelo toma su valor por defecto.
+    private string LoadSql(Func<string, bool> exists, bool tolerant)
+    {
+        string Rows(string table, string projection)
+            => exists(table) ? $"coalesce((SELECT jsonb_agg({projection}) FROM {table}), '[]'::jsonb)" : "'[]'::jsonb";
+
+        string Object(string table, params string[] pairs)
+        {
+            var body = string.Join(", ", pairs.Select(pair =>
+            {
+                var (key, column) = (pair[..pair.IndexOf('=', StringComparison.Ordinal)], pair[(pair.IndexOf('=', StringComparison.Ordinal) + 1)..]);
+                return $"'{key}', " + (tolerant ? $"to_jsonb({table})->'{column}'" : column);
+            }));
+            return tolerant ? $"jsonb_strip_nulls(jsonb_build_object({body}))" : $"jsonb_build_object({body})";
+        }
+
+        return "SELECT jsonb_build_object(" +
+            "'Channels', " + Rows("channel", Object("channel", "id=channel_id", "name=name", "category=category", "logoUrl=logo_url", "tvgId=tvg_id", "tvgName=tvg_name", "country=country", "epgPageUrl=epg_page_url", "isEnabled=is_enabled", "autoDisabled=auto_disabled", "userAgent=user_agent", "customHeaders=custom_headers", "type=default_type", "sortOrder=sort_order", "identity=identity")) + ", " +
+            "'Sources', " + Rows("channel_source", Object("channel_source", "id=source_id", "channelId=channel_id", "priority=priority", "label=label", "url=url", "type=source_type", "sessionToken=session_token", "isEnabled=is_enabled", "exitCountry=exit_country")) + ", " +
+            "'Statuses', " + Rows("source_status", Object("source_status", "sourceId=source_id", "isAlive=is_alive", "lastError=last_error", "lastCheckedAt=last_checked_at")) + ", " +
+            "'Proxies', " + Rows(_prefix + "_proxy", "payload") + ", " +
+            "'EpgSources', " + Rows("epg_source_state", Object("epg_source_state", "id=source_id", "name=name", "url=url", "isEnabled=is_enabled", "lastSyncedAt=synced_at", "lastSyncSummary=summary", "lastSyncError=error")) + ", " +
+            "'StalkerPortals', " + Rows(_prefix + "_stalker_portal", "payload") + ", " +
+            "'XtreamAccounts', " + Rows(_prefix + "_xtream_account", "payload") + ")::text";
     }
 
     /// <inheritdoc/>

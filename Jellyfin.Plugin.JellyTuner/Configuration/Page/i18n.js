@@ -435,7 +435,15 @@
   "Ya hay una revisión de salud en curso": "A health check is already running",
   "Ya hay una sincronización en curso": "A sync is already running",
   "{0} no respondió: {1}": "{0} did not respond: {1}",
-  "Guía {0}": "Guide {0}"
+  "Guía {0}": "Guide {0}",
+  "Importar desde JellyTV": "Import from JellyTV",
+  "Importar todo": "Import everything",
+  "Importar": "Import",
+  "Se encontraron datos de JellyTV en {0}: {1} canales, {2} proxies, {3} fuentes EPG y {4} cuentas, además de sus ajustes. Se copian a JellyTuner; los de JellyTV no se tocan.": "JellyTV data was found in {0}: {1} channels, {2} proxies, {3} EPG sources and {4} accounts, plus its settings. They are copied to JellyTuner; JellyTV's data is left untouched.",
+  "Se copian a JellyTuner los canales, proxies, fuentes EPG, cuentas y ajustes de JellyTV, y la guía de Live TV pasa a apuntar a JellyTuner. Los datos de JellyTV quedan intactos.": "JellyTV's channels, proxies, EPG sources, accounts and settings are copied to JellyTuner, and the Live TV guide is pointed at JellyTuner. JellyTV's data stays intact.",
+  "Importados {0} canales, {1} proxies, {2} fuentes EPG y {3} cuentas de JellyTV.": "Imported {0} channels, {1} proxies, {2} EPG sources and {3} accounts from JellyTV.",
+  "JellyTuner ya tiene canales: la importación solo se hace en una instalación vacía.": "JellyTuner already has channels: importing only works on an empty installation.",
+  "No se pudo importar desde JellyTV. Revisa el log de JellyTuner.": "Could not import from JellyTV. Check the JellyTuner log."
 };
   var JT_EN_HTML = {
   "m1": "The plugin downloads your XMLTV sources, filters only your channels (by <code>tvg-id<\/code> or, if the source doesn't provide it, by name), enriches them with TMDB and merges a local guide that Jellyfin consumes automatically.",

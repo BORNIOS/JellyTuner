@@ -155,6 +155,8 @@
           if(btnCov) btnCov.addEventListener('click', function(){ self.loadEpgCoverage(); });
           var btnRefreshStorage = document.getElementById('btnRefreshStorage');
           if(btnRefreshStorage) btnRefreshStorage.addEventListener('click', function(){ self.loadStorageInfo(); });
+          var btnImportJellyTv = document.getElementById('btnImportJellyTv');
+          if(btnImportJellyTv) btnImportJellyTv.addEventListener('click', function(){ self.importJellyTv(); });
           var liveTvMode = document.getElementById('LiveTvMode');
           if(liveTvMode) liveTvMode.addEventListener('change', function(){ self.updateLiveTvHint(); });
           var btnDetectTz = document.getElementById('btnDetectTz');
@@ -1407,6 +1409,7 @@
           document.getElementById('JsonDataPath').value = c.JsonDataPath || '';
           document.getElementById('EnableJsonCourtesyBackup').checked = c.EnableJsonCourtesyBackup === true;
           this.loadStorageInfo();
+          this.loadJellyTvImport();
           document.getElementById('tunerUrlDisplay').textContent = this.tunerUrl();
           var ov = document.getElementById('ovTunerUrl');
           if(ov) ov.textContent = this.tunerUrl();
@@ -1455,6 +1458,31 @@
               el.textContent = 'No se pudo consultar el backend activo.';
               if(filesEl) filesEl.textContent = '';
           });
+      },
+      // JellyTV es el nombre anterior del plugin: si dejó datos y JellyTuner aún está vacío, se ofrece traerlos con un botón.
+      loadJellyTvImport: function(){
+          var card = document.getElementById('jellytvImport');
+          if(!card) return;
+          ApiClient.ajax({type:'GET', url:'/JellyTuner/import/jellytv', dataType:'json'}).then(function(info){
+              if(!info || !info.available || info.blocked){ card.style.display = 'none'; return; }
+              document.getElementById('jellytvImportText').textContent = t('Se encontraron datos de JellyTV en {0}: {1} canales, {2} proxies, {3} fuentes EPG y {4} cuentas, además de sus ajustes. Se copian a JellyTuner; los de JellyTV no se tocan.', info.source, info.channels, info.proxies, info.epgSources, info.accounts);
+              card.style.display = '';
+          }, function(){ card.style.display = 'none'; });
+      },
+      importJellyTv: function(){
+          var self = this;
+          self.confirm('Importar desde JellyTV', 'Se copian a JellyTuner los canales, proxies, fuentes EPG, cuentas y ajustes de JellyTV, y la guía de Live TV pasa a apuntar a JellyTuner. Los datos de JellyTV quedan intactos.', function(){
+              Dashboard.showLoadingMsg();
+              ApiClient.ajax({type:'POST', url:'/JellyTuner/import/jellytv', dataType:'json'}).then(function(r){
+                  Dashboard.hideLoadingMsg();
+                  document.getElementById('jellytvImport').style.display = 'none';
+                  self.reloadConfig(function(){ self.notify(t('Importados {0} canales, {1} proxies, {2} fuentes EPG y {3} cuentas de JellyTV.', r.channels, r.proxies, r.epgSources, r.accounts), 'ok'); });
+              }, function(e){
+                  Dashboard.hideLoadingMsg();
+                  if(e && e.status === 409){ self.notify('JellyTuner ya tiene canales: la importación solo se hace en una instalación vacía.', 'warn'); return; }
+                  self.notify('No se pudo importar desde JellyTV. Revisa el log de JellyTuner.', 'err');
+              });
+          }, 'Importar');
       },
       updateLiveTvHint: function(){
           var mode = document.getElementById('LiveTvMode') ? document.getElementById('LiveTvMode').value : 'Auto';

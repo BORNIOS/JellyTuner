@@ -14,6 +14,7 @@ using Jellyfin.Plugin.JellyTuner.ScheduledTask;
 using Jellyfin.Plugin.JellyTuner.Services;
 using Jellyfin.Plugin.JellyTuner.Services.Identity;
 using Jellyfin.Plugin.JellyTuner.Services.Providers;
+using Jellyfin.Plugin.JellyTuner.Services.Storage;
 using MediaBrowser.Common.Api;
 using MediaBrowser.Model.Tasks;
 using Microsoft.AspNetCore.Authorization;
@@ -39,6 +40,7 @@ public class JellyTunerController : ControllerBase
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ITaskManager? _taskManager;
     private readonly LiveTvChannelSync? _liveTvSync;
+    private readonly MediaBrowser.Common.Configuration.IConfigurationManager? _configurationManager;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JellyTunerController"/> class.
@@ -47,14 +49,17 @@ public class JellyTunerController : ControllerBase
     /// <param name="taskManager">Optional Jellyfin task manager.</param>
     /// <param name="libraryManager">Biblioteca de Jellyfin, para publicar al instante los canales que se encienden o apagan.</param>
     /// <param name="liveTvManager">Gestor de Live TV de Jellyfin (carpeta donde viven los canales).</param>
+    /// <param name="configurationManager">Configuración de Jellyfin (livetv.xml), para reapuntar la guía al importar de JellyTV.</param>
     public JellyTunerController(
         IHttpClientFactory httpClientFactory,
         ITaskManager? taskManager = null,
         MediaBrowser.Controller.Library.ILibraryManager? libraryManager = null,
-        MediaBrowser.Controller.LiveTv.ILiveTvManager? liveTvManager = null)
+        MediaBrowser.Controller.LiveTv.ILiveTvManager? liveTvManager = null,
+        MediaBrowser.Common.Configuration.IConfigurationManager? configurationManager = null)
     {
         _httpClientFactory = httpClientFactory;
         _taskManager = taskManager;
+        _configurationManager = configurationManager;
         _liveTvSync = libraryManager is not null && liveTvManager is not null ? new LiveTvChannelSync(libraryManager, liveTvManager) : null;
     }
 
@@ -160,6 +165,132 @@ public class JellyTunerController : ControllerBase
         {
             PluginLog.Error("[CONFIG] Error al guardar configuración", ex);
             return StatusCode(500, new { error = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Tells whether JellyTV (this plugin's previous name) left data that can be imported, and what it holds.
+    /// </summary>
+    /// <returns>What would be imported.</returns>
+    [HttpGet("import/jellytv")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    public IActionResult JellyTvImportStatus()
+    {
+        var found = JellyTvImport.Read(P);
+        if (found is not { } legacy)
+        {
+            return Ok(new { available = false });
+        }
+
+        var c = legacy.Config;
+        return Ok(new
+        {
+            available = true,
+            source = legacy.Source,
+            channels = c.Channels.Count,
+            proxies = c.Proxies.Count,
+            epgSources = c.EpgSources.Count,
+            accounts = c.StalkerPortals.Count + c.XtreamAccounts.Count,
+            // No se pisa una instalación que ya tiene canales propios.
+            blocked = P.Configuration.Channels.Count > 0
+        });
+    }
+
+    /// <summary>
+    /// Imports everything JellyTV left (settings, channels, proxies, EPG sources and accounts) and points Live TV's guide
+    /// at JellyTuner. JellyTV's own data is only read, so uninstalling or reinstalling it keeps working.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>What was imported.</returns>
+    [HttpPost("import/jellytv")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    public async Task<IActionResult> ImportJellyTv(CancellationToken ct = default)
+    {
+        var live = P.Configuration;
+        if (live.Channels.Count > 0)
+        {
+            return Conflict(new { error = "JellyTuner ya tiene canales; la importación solo se hace en una instalación vacía." });
+        }
+
+        if (JellyTvImport.Read(P) is not { } legacy)
+        {
+            return NotFound(new { error = "No se encontraron datos de JellyTV en este servidor." });
+        }
+
+        var incoming = legacy.Config;
+
+        // El almacén ya está abierto con los ajustes de JellyTuner; la carpeta JSON de JellyTV no se reusa.
+        incoming.StorageBackend = live.StorageBackend;
+        incoming.JsonDataPath = live.JsonDataPath;
+        incoming.EnableJsonCourtesyBackup = live.EnableJsonCourtesyBackup;
+
+        // Se conserva la relay key de JellyTV: las URLs de tuner/stream ya registradas siguen valiendo.
+        if (string.IsNullOrWhiteSpace(incoming.RelayKey))
+        {
+            incoming.RelayKey = live.RelayKey;
+        }
+
+        var saved = await SaveConfig(incoming, ct).ConfigureAwait(false);
+        if (saved is not OkObjectResult)
+        {
+            return saved;
+        }
+
+        var repointed = RepointLiveTvToJellyTuner();
+        PluginLog.Info($"[IMPORT] JellyTV importado desde {legacy.Source}: {incoming.Channels.Count} canales, {incoming.Proxies.Count} proxies, {incoming.EpgSources.Count} fuentes EPG, {incoming.StalkerPortals.Count + incoming.XtreamAccounts.Count} cuentas; {repointed} dirección(es) de Live TV reapuntadas.");
+        return Ok(new
+        {
+            imported = true,
+            source = legacy.Source,
+            channels = incoming.Channels.Count,
+            proxies = incoming.Proxies.Count,
+            epgSources = incoming.EpgSources.Count,
+            accounts = incoming.StalkerPortals.Count + incoming.XtreamAccounts.Count,
+            liveTvRepointed = repointed
+        });
+    }
+
+    // La guía XMLTV (y el tuner M3U heredado) registrados en Live TV apuntan a /JellyTV/…, que deja de existir.
+    private int RepointLiveTvToJellyTuner()
+    {
+        if (_configurationManager is null)
+        {
+            return 0;
+        }
+
+        try
+        {
+            var options = (MediaBrowser.Model.LiveTv.LiveTvOptions)_configurationManager.GetConfiguration("livetv");
+            var count = 0;
+            foreach (var provider in options.ListingProviders ?? [])
+            {
+                if (provider.Path?.Contains("/JellyTV/", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    provider.Path = provider.Path.Replace("/JellyTV/", "/JellyTuner/", StringComparison.OrdinalIgnoreCase);
+                    count++;
+                }
+            }
+
+            foreach (var tuner in options.TunerHosts ?? [])
+            {
+                if (tuner.Url?.Contains("/JellyTV/", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    tuner.Url = tuner.Url.Replace("/JellyTV/", "/JellyTuner/", StringComparison.OrdinalIgnoreCase);
+                    count++;
+                }
+            }
+
+            if (count > 0)
+            {
+                _configurationManager.SaveConfiguration("livetv", options);
+            }
+
+            return count;
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn($"[IMPORT] No se pudo reapuntar Live TV a JellyTuner: {ex.Message}");
+            return 0;
         }
     }
 

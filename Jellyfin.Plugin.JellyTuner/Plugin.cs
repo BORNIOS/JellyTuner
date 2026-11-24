@@ -244,6 +244,17 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         base.SaveConfiguration(config);
     }
 
+    /// <summary>
+    /// Reads another plugin's XML configuration with this plugin's model (used to import JellyTV's settings).
+    /// </summary>
+    /// <param name="fileName">File name inside Jellyfin's plugin configurations folder.</param>
+    /// <returns>The configuration, or <c>null</c> when the file does not exist.</returns>
+    internal PluginConfiguration? ReadPluginXml(string fileName)
+    {
+        var path = Path.Combine(ApplicationPaths.PluginConfigurationsPath, fileName);
+        return File.Exists(path) ? (PluginConfiguration)XmlSerializer.DeserializeFromFile(typeof(PluginConfiguration), path) : null;
+    }
+
     private void SaveSettingsOnlyXml(PluginConfiguration config)
     {
         try
