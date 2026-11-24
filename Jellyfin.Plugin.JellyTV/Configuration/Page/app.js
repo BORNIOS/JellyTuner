@@ -1586,8 +1586,8 @@
                   self.config.Proxies = self.config.Proxies || [];
                   self.config.EpgSources = self.config.EpgSources || [];
                   self.renderAll();
-                  // Trigger Jellyfin guide refresh so new channels appear immediately.
-                  ApiClient.ajax({type:'POST',url:'/JellyTV/refresh-guide'});
+                  // El servidor publica al instante en Live TV los canales que se encienden o apagan, y solo encola el
+                  // "Refresh Guide" cuando hace falta (un canal nuevo o un cambio que afecta la guía).
                   if(cb) cb();
               })
               .catch(function(e){

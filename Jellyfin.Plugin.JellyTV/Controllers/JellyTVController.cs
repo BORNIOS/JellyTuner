@@ -38,16 +38,24 @@ public class JellyTVController : ControllerBase
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ITaskManager? _taskManager;
+    private readonly LiveTvChannelSync? _liveTvSync;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JellyTVController"/> class.
     /// </summary>
     /// <param name="httpClientFactory">Factory used for upstream requests.</param>
     /// <param name="taskManager">Optional Jellyfin task manager.</param>
-    public JellyTVController(IHttpClientFactory httpClientFactory, ITaskManager? taskManager = null)
+    /// <param name="libraryManager">Biblioteca de Jellyfin, para publicar al instante los canales que se encienden o apagan.</param>
+    /// <param name="liveTvManager">Gestor de Live TV de Jellyfin (carpeta donde viven los canales).</param>
+    public JellyTVController(
+        IHttpClientFactory httpClientFactory,
+        ITaskManager? taskManager = null,
+        MediaBrowser.Controller.Library.ILibraryManager? libraryManager = null,
+        MediaBrowser.Controller.LiveTv.ILiveTvManager? liveTvManager = null)
     {
         _httpClientFactory = httpClientFactory;
         _taskManager = taskManager;
+        _liveTvSync = libraryManager is not null && liveTvManager is not null ? new LiveTvChannelSync(libraryManager, liveTvManager) : null;
     }
 
     private static Plugin P => Plugin.Instance!;
@@ -66,7 +74,7 @@ public class JellyTVController : ControllerBase
     /// </summary>
     [HttpPost("config")]
     [Authorize(Policy = Policies.RequiresElevation)]
-    public IActionResult SaveConfig([FromBody] PluginConfiguration incoming)
+    public async Task<IActionResult> SaveConfig([FromBody] PluginConfiguration incoming, CancellationToken ct = default)
     {
         var plugin = Plugin.Instance;
         if (plugin is null || incoming is null)
@@ -76,6 +84,9 @@ public class JellyTVController : ControllerBase
 
         var live = plugin.Configuration;
         var previousRelayKey = live.RelayKey;
+        var publishedBefore = LiveTvChannelSync.Published(live.Channels);
+        var guideBefore = publishedBefore.Values.ToDictionary(static c => c.Id, GuideLine, StringComparer.Ordinal);
+        var epgBefore = System.Text.Json.JsonSerializer.Serialize(live.EpgSources);
         foreach (var prop in typeof(PluginConfiguration).GetProperties())
         {
             if (prop.CanRead && prop.CanWrite)
@@ -107,8 +118,43 @@ public class JellyTVController : ControllerBase
             RefreshPersistedTunerM3u();
             PluginLog.Info("[CONFIG] Configuración guardada correctamente.");
 
+            // Encender, apagar o renombrar un canal se refleja en Live TV al instante. El "Refresh Guide" completo (que vuelve a
+            // pedir la guía de todos los canales) solo hace falta si apareció un canal (para traer su programación) o si cambió
+            // algo que usa la guía; antes la página lo pedía en cada guardado.
+            var publishedAfter = LiveTvChannelSync.Published(live.Channels);
+            var (added, removed, updated) = (0, 0, 0);
+            var instant = false;
+            if (_liveTvSync is not null)
+            {
+                try
+                {
+                    (added, removed, updated) = await _liveTvSync.ApplyAsync(publishedBefore, publishedAfter, ct).ConfigureAwait(false);
+                    instant = true;
+                    if (added + removed + updated > 0)
+                    {
+                        PluginLog.Info($"[LiveTV] Publicado al instante: {added} encendido(s), {removed} apagado(s), {updated} actualizado(s).");
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    PluginLog.Warn($"[LiveTV] No se pudo publicar el cambio al instante; queda para el Refresh Guide: {ex.Message}");
+                }
+            }
+
+            // Afecta a la guía: un canal que siguió publicado y cambió algo que la guía usa, o un cambio en las fuentes EPG. Apagar
+            // un canal no la afecta. Sin la publicación instantánea, cualquier alta o baja también necesita el refresco.
+            var guideChanged = publishedAfter.Values.Any(c => guideBefore.TryGetValue(c.Id, out var old) && old != GuideLine(c))
+                || epgBefore != System.Text.Json.JsonSerializer.Serialize(live.EpgSources);
+            var guideRefresh = instant
+                ? added > 0 || guideChanged
+                : guideChanged || !publishedBefore.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(publishedAfter.Keys);
+            if (guideRefresh && _taskManager is not null)
+            {
+                GuideRefresh.Queue(_taskManager);
+            }
+
             CheckNeverCheckedInBackground("post-save");
-            return Ok(new { saved = true });
+            return Ok(new { saved = true, liveTv = new { added, removed, updated }, guideRefresh });
         }
         catch (Exception ex)
         {
@@ -116,6 +162,10 @@ public class JellyTVController : ControllerBase
             return StatusCode(500, new { error = ex.Message });
         }
     }
+
+    // Lo que la guía usa de un canal: si no cambia (ni las fuentes EPG), no hace falta un Refresh Guide.
+    private static string GuideLine(ChannelEntry c)
+        => string.Join('|', c.Name, c.TvgId, c.TvgName, c.Country, c.EpgPageUrl, c.Category);
 
     // Una fuente nueva o editada quedaba en "–" hasta la siguiente pasada programada: se revisan ya solo los canales encendidos
     // con alguna fuente nunca comprobada (al guardar el panel y al importar del Catálogo).
