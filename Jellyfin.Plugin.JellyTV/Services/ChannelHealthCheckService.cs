@@ -114,20 +114,14 @@ public class ChannelHealthCheckService
             };
         }
 
-        // Alguien lo está viendo: está vivo, y probarlo gastaría otra conexión de la cuenta y podría cortarle la imagen.
         if (TryAssumeAliveFromActiveSession(channelName, channelUrl, channelType) is { } watched)
         {
             return watched;
         }
 
-        // Xtream: cada comprobación emite un token y ocupa una conexión de la cuenta ~40 s. Varias seguidas (el editor, el guardado,
-        // la revisión de fondo) la llenaban y el proveedor cortaba la reproducción. Dentro de un minuto se reusa el último resultado
-        // aunque se pida forzar.
-        if (IsXtreamSource(channelUrl, channelType)
-            && _healthCache.TryGetValue(channelUrl, out var recent)
-            && DateTimeOffset.UtcNow - recent.Item2 < TimeSpan.FromMinutes(1))
+        if (TryReuseXtreamStatus(channelName, channelUrl, channelType) is { } reused)
         {
-            return recent.Item1;
+            return reused;
         }
 
         // Check cache
@@ -486,8 +480,37 @@ public class ChannelHealthCheckService
         };
     }
 
-    // Xtream por su tipo o, para los importados antes de que existiera el tipo, por su dirección interna (jtv-provider://xc-…).
-    private static bool IsXtreamSource(string url, int type)
+    /// <summary>
+    /// Estado de una fuente Xtream sin probarla: viva si alguien la está viendo, o el último resultado si es de hace menos de un minuto.
+    /// Cada prueba emite un token y ocupa una conexión de la cuenta ~40 s; probar mientras se reproduce (o varias veces seguidas)
+    /// llenaba la cuenta, el proveedor respondía 401/403 y la fuente quedaba "caída" mientras funcionaba.
+    /// </summary>
+    /// <param name="name">Nombre para el resultado.</param>
+    /// <param name="url">Dirección de la fuente.</param>
+    /// <param name="type">Tipo de la fuente.</param>
+    /// <returns>El estado, o <c>null</c> si hay que probarla.</returns>
+    internal ChannelHealthStatus? TryReuseXtreamStatus(string name, string url, int type)
+    {
+        if (!IsXtreamSource(url, type))
+        {
+            return null;
+        }
+
+        if (TryAssumeAliveFromActiveSession(name, url, type) is { } watched)
+        {
+            return watched;
+        }
+
+        return _healthCache.TryGetValue(url, out var recent) && DateTimeOffset.UtcNow - recent.Item2 < TimeSpan.FromMinutes(1)
+            ? recent.Item1
+            : null;
+    }
+
+    /// <summary>Xtream por su tipo o, para los importados antes de que existiera el tipo, por su dirección interna (jtv-provider://xc-…).</summary>
+    /// <param name="url">Dirección de la fuente.</param>
+    /// <param name="type">Tipo de la fuente.</param>
+    /// <returns><c>true</c> si la fuente es de una cuenta Xtream.</returns>
+    internal static bool IsXtreamSource(string url, int type)
         => ChannelEntry.IsXtreamType(type)
            || (Providers.ProviderUrl.TryParseChannel(url, out var providerId, out _)
                && providerId.StartsWith("xc-", StringComparison.Ordinal));

@@ -1931,6 +1931,14 @@ public class JellyTVController : ControllerBase
             return BadRequest(new { error = "url requerida" });
         }
 
+        // Xtream: cada comprobación gasta una conexión de la cuenta. Pasa por la comprobación común, que da por vivo el canal que se
+        // está viendo y reusa un resultado de menos de un minuto; sin esto, comprobar mientras se reproduce recibía 401/403 del
+        // proveedor (cuenta ocupada) y marcaba caída una fuente que funcionaba.
+        if (Plugin.Instance?.ChannelHealthCheck.TryReuseXtreamStatus("check", url, type) is { } xtreamStatus)
+        {
+            return Ok(new { alive = xtreamStatus.IsAlive, status = xtreamStatus.HttpStatus, bytes = xtreamStatus.BytesDownloaded });
+        }
+
         // Una dirección de proveedor (jtv-provider://…) se comprueba igual que al reproducirla: resolviéndola a la real, con su token. El log
         // muestra la interna, nunca la resuelta (lleva el token).
         var shown = url;
