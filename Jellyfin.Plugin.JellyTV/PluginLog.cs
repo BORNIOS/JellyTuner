@@ -16,7 +16,7 @@ public static class PluginLog
     private static readonly object Lock = new();
 
     private static readonly Regex SensitiveQuery = new(
-        @"(?i)([?&](?:token|access_token|auth|authorization|signature|sig|key|password|pass|pwd|hdnts|wmsauthsign|expires)=)([^&\s""']+)",
+        @"(?i)([?&](?:token|access_token|play_token|mac|auth|authorization|signature|sig|key|password|pass|pwd|hdnts|wmsauthsign|expires)=)([^&\s""']+)",
         RegexOptions.Compiled);
 
     private static readonly Regex UserInfo = new(

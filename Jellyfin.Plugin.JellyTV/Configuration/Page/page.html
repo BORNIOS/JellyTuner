@@ -144,6 +144,10 @@
             </div>
             <div id="catalogProviders" class="jt-acc"></div>
           </div>
+          <div class="jt-toolbar" style="margin-top:16px; justify-content:center;">
+            <button type="button" is="emby-button" class="raised button-submit emby-button" id="addStbBtn"><span>+ Agregar STBEmu</span></button>
+            <button type="button" is="emby-button" class="raised button-submit emby-button" id="addXcBtn"><span>+ Agregar Xtream Codes</span></button>
+          </div>
         </div>
 
         <div id="jt-tab-epg" class="jt-tab-content" role="tabpanel">
@@ -393,7 +397,7 @@
               <div style="margin-top:6px;">
                 <button id="btnAddSource" is="emby-button" type="button" class="raised emby-button jt-secondary"><span>+ Agregar fuente (respaldo)</span></button>
               </div>
-              <div class="jt-m-hint" data-i18n="m7">La <strong>primera</strong> fuente es la principal; el resto son respaldos en orden.<br/><strong>Directo</strong>: URL reproducible tal cual, Jellyfin la reproduce sin pasar por el plugin. <strong>FAST</strong>: canal público sin token; el plugin lo sirve por su relay y limpia anuncios y beacons. <strong>Tokenizado</strong>: la URL es un gateway que entrega un token. Sin marcar <em>Token de sesión</em> el token es efímero y lo renueva el plugin; marcado, el token dura horas y se entrega directo.</div>
+              <div class="jt-m-hint" data-i18n="m7">La <strong>primera</strong> fuente es la principal; las demás son respaldos, en el orden indicado.<br/><strong>Directo</strong>: una dirección reproducible tal cual (HLS, MPEG-TS o MP4); Jellyfin la abre sin pasar por el plugin. <strong>FAST</strong>: canal público sin token —también los que importas del Catálogo (Pluto, Plex, Tubi, STBEmu, Xtream)—; el plugin lo sirve por su relay, que limpia anuncios y reconecta solo. <strong>Extraído</strong>: la dirección es una página o un script del que el plugin extrae la lista m3u8 con su token y lo mantiene vigente. Si el token vive solo unos segundos, lo renueva en cada ventana; si marcas <em>Token de sesión</em>, el plugin asume que dura horas y evita renovarlo de más.</div>
             </section>
 
             <section class="jt-m-sec">
@@ -459,6 +463,40 @@
           <div class="jt-m-foot">
             <button id="btnSaveChannel" is="emby-button" type="button" class="raised button-submit emby-button"><span>Guardar canal</span></button>
             <button id="btnCancelChannel" is="emby-button" type="button" class="raised emby-button jt-secondary"><span>Cancelar</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div id="providerModal" class="jt-m-overlay">
+        <div class="jt-m" role="dialog" aria-modal="true" aria-labelledby="providerModalTitle" style="max-width:520px;">
+          <div class="jt-m-head">
+            <h3 class="jt-m-title" id="providerModalTitle">Agregar proveedor</h3>
+            <button type="button" id="provModalClose" class="jt-m-close" aria-label="Cerrar">&times;</button>
+          </div>
+          <div class="jt-m-body">
+            <section class="jt-m-sec" id="provStbSec">
+              <h4>STBEmu</h4>
+              <div class="jt-m-grid">
+                <div class="inputContainer jt-m-full"><input id="provStbUrl" is="emby-input" type="url" placeholder="http://servidor:80/c/" label="Dirección del servidor *"/></div>
+                <div class="inputContainer"><input id="provStbMac" is="emby-input" type="text" placeholder="00:1A:79:XX:XX:XX" label="MAC *"/></div>
+                <div class="inputContainer"><input id="provStbName" is="emby-input" type="text" label="Nombre (opcional)"/></div>
+              </div>
+              <div class="jt-m-hint">STBEmu, el sistema que usan los decodificadores MAG. Con la dirección del servidor y la MAC aparece como un proveedor más: lo abres, buscas la categoría (por ejemplo MX o MEX) y eliges sus canales. Nunca se descarga el catálogo completo.</div>
+            </section>
+            <section class="jt-m-sec" id="provXcSec">
+              <h4>Cuenta Xtream Codes</h4>
+              <div class="jt-m-grid">
+                <div class="inputContainer jt-m-full"><input id="provXcUrl" is="emby-input" type="url" placeholder="http://servidor:8080" label="Servidor *"/></div>
+                <div class="inputContainer"><input id="provXcUser" is="emby-input" type="text" label="Usuario *"/></div>
+                <div class="inputContainer"><input id="provXcPass" is="emby-input" type="text" label="Contraseña *"/></div>
+                <div class="inputContainer jt-m-full"><input id="provXcName" is="emby-input" type="text" label="Nombre (opcional)"/></div>
+              </div>
+              <div class="jt-m-hint">Servidor, usuario y contraseña. También puedes pegar el enlace get.php/player_api en «Servidor» y las credenciales se toman de ahí.</div>
+            </section>
+          </div>
+          <div class="jt-m-foot">
+            <button id="provModalAdd" is="emby-button" type="button" class="raised button-submit emby-button"><span>Agregar</span></button>
+            <button id="provModalCancel" is="emby-button" type="button" class="raised emby-button jt-secondary"><span>Cancelar</span></button>
           </div>
         </div>
       </div>

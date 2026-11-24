@@ -134,6 +134,16 @@
           if(btnCancelProxy) btnCancelProxy.addEventListener('click', function(){ document.getElementById('proxyEditor').style.display = 'none'; });
           document.getElementById('btnSaveChannel').addEventListener('click', function(){ self.saveChannel(); });
           document.getElementById('btnCancelChannel').addEventListener('click', function(){ self.closeChannelModal(); });
+          document.getElementById('addStbBtn').addEventListener('click', function(){ self.openProviderModal('stb'); });
+          document.getElementById('addXcBtn').addEventListener('click', function(){ self.openProviderModal('xtream'); });
+          document.getElementById('provModalAdd').addEventListener('click', function(){ self.submitProviderModal(); });
+          document.getElementById('provModalCancel').addEventListener('click', function(){ self.closeProviderModal(); });
+          var provClose = document.getElementById('provModalClose');
+          if(provClose) provClose.addEventListener('click', function(){ self.closeProviderModal(); });
+          document.addEventListener('keydown', function(e){
+              var pm = document.getElementById('providerModal');
+              if(e.key === 'Escape' && pm && pm.classList.contains('open')) self.closeProviderModal();
+          });
           var chModal = document.getElementById('channelModal');
           var closeBtn = document.getElementById('chModalClose');
           if(closeBtn) closeBtn.addEventListener('click', function(){ self.closeChannelModal(); });
@@ -320,16 +330,133 @@
               var box = document.getElementById('catalogProviders');
               var open = {};
               box.querySelectorAll('details[open]').forEach(function(d){ open[d.dataset.p] = true; });
+              self.catalog.meta = {};
+              (list || []).forEach(function(p){ self.catalog.meta[p.id] = p; });
               box.innerHTML = (list || []).map(function(p){
+                  var note = p.accountKind === 'xtream' ? t('Cuenta Xtream Codes. Elige una categoría (por país o nombre) y abre solo la que necesites.')
+                      : p.accountKind === 'portal' ? t('STBEmu. Elige una categoría (por país o nombre) y abre solo la que necesites.')
+                      : jtProviderNote(p.id);
                   return '<details data-p="'+self.esc(p.id)+'"'+(open[p.id] ? ' open' : '')+'><summary><span>'+self.esc(p.name)+'</span>' +
                       '<span class="jt-badge '+(p.imported ? 'jt-badge-green' : 'jt-badge-gray')+'">'+t('{0} importado(s)', p.imported)+'</span>' +
-                      '<span class="jt-muted jt-small jt-acc-note">'+self.esc(jtProviderNote(p.id))+'</span></summary><div class="jt-acc-body" id="catBody-'+self.esc(p.id)+'"></div></details>';
+                      '<span class="jt-muted jt-small jt-acc-note">'+self.esc(note)+'</span></summary><div class="jt-acc-body" id="catBody-'+self.esc(p.id)+'"></div></details>';
               }).join('');
               box.querySelectorAll('details').forEach(function(d){
-                  d.addEventListener('toggle', function(){ if(d.open && !self.catalog.channels[d.dataset.p]){ self.loadProviderChannels(d.dataset.p, false); } });
-                  if(d.open){ self.loadProviderChannels(d.dataset.p, false); }
+                  var load = function(){
+                      var p = d.dataset.p;
+                      if(self.catalog.meta[p] && self.catalog.meta[p].categorized){
+                          if(self.catalog.cat && self.catalog.cat[p]){ self.loadProviderChannels(p, false); } else { self.loadProviderCategories(p, false); }
+                      } else if(!self.catalog.channels[p]){ self.loadProviderChannels(p, false); }
+                  };
+                  d.addEventListener('toggle', function(){ if(d.open){ load(); } });
+                  if(d.open){ load(); }
               });
           }, function(){ self.notify('No se pudo leer la lista de proveedores.', 'err'); });
+      },
+      // Abre el modal de alta mostrando solo la sección del tipo elegido ('stb' o 'xtream').
+      openProviderModal: function(kind){
+          this.providerKind = kind;
+          document.getElementById('providerModalTitle').textContent = kind === 'xtream' ? t('Agregar Xtream Codes') : t('Agregar STBEmu');
+          document.getElementById('provStbSec').style.display = kind === 'xtream' ? 'none' : '';
+          document.getElementById('provXcSec').style.display = kind === 'xtream' ? '' : 'none';
+          ['provStbUrl', 'provStbMac', 'provStbName', 'provXcUrl', 'provXcUser', 'provXcPass', 'provXcName'].forEach(function(f){ document.getElementById(f).value = ''; });
+          document.getElementById('providerModal').classList.add('open');
+          var first = document.getElementById(kind === 'xtream' ? 'provXcUrl' : 'provStbUrl');
+          if(first) setTimeout(function(){ first.focus(); }, 50);
+      },
+      closeProviderModal: function(){ document.getElementById('providerModal').classList.remove('open'); },
+      // Valida contra el portal/servidor antes de guardar; la configuración se relee para no pisarla al guardar otra cosa.
+      submitProviderModal: function(){
+          var self = this;
+          var xtream = self.providerKind === 'xtream';
+          var body, url;
+          if(xtream){
+              url = document.getElementById('provXcUrl').value.trim();
+              var user = document.getElementById('provXcUser').value.trim();
+              if(!url || (!user && url.indexOf('username=') < 0)){ self.notify('Escribe el servidor, el usuario y la contraseña.', 'warn'); return; }
+              body = { Url: url, Username: user, Password: document.getElementById('provXcPass').value.trim(), Name: document.getElementById('provXcName').value.trim() };
+          } else {
+              url = document.getElementById('provStbUrl').value.trim();
+              var mac = document.getElementById('provStbMac').value.trim();
+              if(!url || !mac){ self.notify('Escribe la dirección del servidor STBEmu y la MAC.', 'warn'); return; }
+              body = { Url: url, Mac: mac, Name: document.getElementById('provStbName').value.trim() };
+          }
+          Dashboard.showLoadingMsg();
+          ApiClient.ajax({ type:'POST', url:'/JellyTV/' + (xtream ? 'xtream' : 'portals'), contentType:'application/json', dataType:'json', data: JSON.stringify(body) }).then(function(r){
+              Dashboard.hideLoadingMsg();
+              self.closeProviderModal();
+              self.reloadConfig(function(){ self.loadCatalog(); });
+              self.notify(t('Cuenta agregada: {0} ({1} categorías).', r.name, r.categories) + (r.expires ? ' ' + t('Vence: {0}.', r.expires) : '') + (r.maxConnections ? ' ' + t('{0} conexión(es).', r.maxConnections) : ''), 'ok');
+          }, function(xhr){
+              Dashboard.hideLoadingMsg();
+              var msg = 'No se pudo agregar la cuenta.';
+              try { var e = JSON.parse(xhr.responseText); if(e && e.error) msg = jtServerMsg(e.error); } catch(x){}
+              self.notify(msg, 'err');
+          });
+      },
+      deleteAccount: function(providerId){
+          var self = this;
+          var meta = self.catalog.meta[providerId];
+          if(!meta || !meta.accountId || !meta.accountKind) return;
+          var path = meta.accountKind === 'xtream' ? 'xtream' : 'portals';
+          self.confirm('Quitar cuenta', t('Se quita la cuenta «{0}». Sus canales importados se quedan, pero dejan de reproducirse hasta que la vuelvas a agregar.', meta.name), function(){
+              ApiClient.ajax({ type:'DELETE', url:'/JellyTV/' + path + '/' + encodeURIComponent(meta.accountId) }).then(function(){
+                  self.reloadConfig(function(){ self.loadCatalog(); });
+              }, function(){ self.notify('No se pudo quitar la cuenta.', 'err'); });
+          });
+      },
+      loadProviderCategories: function(id, refresh){
+          var self = this;
+          var body = document.getElementById('catBody-' + id);
+          if(!body) return;
+          self.catalog.cats = self.catalog.cats || {};
+          self.catalog.catFilter = self.catalog.catFilter || {};
+          if(self.catalog.cats[id] && !refresh){ self.renderProviderCategories(id); return; }
+          body.innerHTML = '<div class="jt-muted jt-small" style="padding:10px 0;">Consultando el catálogo…</div>';
+          ApiClient.ajax({ type:'GET', url:'/JellyTV/providers/' + encodeURIComponent(id) + '/categories' + (refresh ? '?refresh=true' : ''), dataType:'json' }).then(function(list){
+              self.catalog.cats[id] = list || [];
+              self.renderProviderCategories(id);
+          }, function(xhr){
+              var msg = 'No se pudo leer el catálogo.';
+              try { var e = JSON.parse(xhr.responseText); if(e && e.error) msg = jtServerMsg(e.error); } catch(x){}
+              body.innerHTML = '<div class="jt-status err" style="display:block;">'+self.esc(msg)+'</div><div class="jt-toolbar"><button type="button" is="emby-button" class="raised emby-button jt-secondary" data-act="reload"><span>Reintentar</span></button>' +
+                  '<button type="button" is="emby-button" class="raised emby-button jt-secondary" data-act="remove"><span>Quitar cuenta</span></button></div>';
+              body.querySelector('[data-act="reload"]').addEventListener('click', function(){ self.loadProviderCategories(id, true); });
+              body.querySelector('[data-act="remove"]').addEventListener('click', function(){ self.deleteAccount(id); });
+          });
+      },
+      renderProviderCategories: function(id){
+          var self = this;
+          var body = document.getElementById('catBody-' + id);
+          var all = self.catalog.cats[id] || [];
+          var q = (self.catalog.catFilter[id] || '').toLowerCase();
+          var shown = all.filter(function(c){ return !q || (c.title||'').toLowerCase().indexOf(q) >= 0; });
+          var h = '<div class="jt-acc-tools"><div class="inputContainer"><input type="search" is="emby-input" data-act="filter" placeholder="'+t('Buscar categoría…')+'" label="Buscar categoría" value="'+self.esc(self.catalog.catFilter[id]||'')+'"/></div>' +
+              '<button type="button" is="emby-button" class="raised emby-button jt-secondary" data-act="reload"><span>Recargar</span></button>' +
+              '<button type="button" is="emby-button" class="raised emby-button jt-secondary" data-act="remove"><span>Quitar cuenta</span></button></div>' +
+              '<div class="jt-muted jt-small">'+t('{0} de {1} categorías', shown.length, all.length)+'</div><div class="jt-toolbar" style="flex-wrap:wrap;">';
+          shown.slice(0, 300).forEach(function(c){
+              h += '<button type="button" is="emby-button" class="raised emby-button jt-secondary" data-cat="'+self.esc(c.id)+'"><span>'+self.esc(c.title)+'</span></button>';
+          });
+          h += '</div>' + (shown.length > 300 ? '<div class="jt-muted jt-small">'+t('Se muestran 300; escribe para acotar.')+'</div>' : '');
+          body.innerHTML = h;
+          var filter = body.querySelector('[data-act="filter"]');
+          filter.addEventListener('input', function(){
+              self.catalog.catFilter[id] = filter.value;
+              var pos = filter.selectionStart;
+              self.renderProviderCategories(id);
+              var again = document.getElementById('catBody-' + id).querySelector('[data-act="filter"]');
+              again.focus(); try { again.setSelectionRange(pos, pos); } catch(x){}
+          });
+          body.querySelector('[data-act="reload"]').addEventListener('click', function(){ self.loadProviderCategories(id, true); });
+          body.querySelector('[data-act="remove"]').addEventListener('click', function(){ self.deleteAccount(id); });
+          body.querySelectorAll('[data-cat]').forEach(function(b){
+              b.addEventListener('click', function(){
+                  self.catalog.cat = self.catalog.cat || {};
+                  self.catalog.cat[id] = b.dataset.cat;
+                  self.catalog.filter[id] = '';
+                  self.loadProviderChannels(id, false);
+              });
+          });
       },
       loadProviderChannels: function(id, refresh){
           var self = this;
@@ -337,7 +464,8 @@
           if(!body) return;
           body.innerHTML = '<div class="jt-muted jt-small" style="padding:10px 0;">Consultando el catálogo…</div>';
           var exit = document.getElementById('catExit').value;
-          ApiClient.ajax({ type:'GET', url:'/JellyTV/providers/' + encodeURIComponent(id) + '/channels?exit=' + encodeURIComponent(exit) + (refresh ? '&refresh=true' : ''), dataType:'json' }).then(function(list){
+          var cat = self.catalog.cat && self.catalog.cat[id];
+          ApiClient.ajax({ type:'GET', url:'/JellyTV/providers/' + encodeURIComponent(id) + '/channels?exit=' + encodeURIComponent(exit) + (cat ? '&category=' + encodeURIComponent(cat) : '') + (refresh ? '&refresh=true' : ''), dataType:'json' }).then(function(list){
               self.catalog.channels[id] = list || [];
               self.catalog.sel[id] = {};
               self.renderProviderTable(id);
@@ -375,13 +503,16 @@
           var q = (self.catalog.filter[id] || '').toLowerCase();
           var shown = all.filter(function(c){ return !q || (c.name||'').toLowerCase().indexOf(q) >= 0 || (c.group||'').toLowerCase().indexOf(q) >= 0; });
           var selected = Object.keys(sel).filter(function(k){ return sel[k]; }).length;
-          var h = '<div class="jt-acc-tools"><div class="inputContainer"><input type="search" is="emby-input" data-act="filter" placeholder="Nombre o categoría" label="Buscar" value="'+self.esc(self.catalog.filter[id]||'')+'"/></div>' +
-              '<button type="button" is="emby-button" class="raised emby-button jt-secondary" data-act="all"><span>Marcar visibles</span></button>' +
+          var cat = self.catalog.cat && self.catalog.cat[id];
+          var catTitle = cat ? ((self.catalog.cats && self.catalog.cats[id] || []).filter(function(c){ return c.id === cat; })[0] || {}).title : null;
+          var h = (cat ? '<div class="jt-toolbar"><button type="button" is="emby-button" class="raised emby-button jt-secondary" data-act="back"><span>← Categorías</span></button><strong>'+self.esc(catTitle || cat)+'</strong></div>' : '') +
+              '<div class="jt-acc-tools"><div class="inputContainer"><input type="search" is="emby-input" data-act="filter" placeholder="'+t('Buscar canal…')+'" label="Buscar" value="'+self.esc(self.catalog.filter[id]||'')+'"/></div>' +
               '<button type="button" is="emby-button" class="raised emby-button jt-secondary" data-act="none"><span>Limpiar</span></button>' +
               '<button type="button" is="emby-button" class="raised emby-button jt-secondary" data-act="reload"><span>Recargar</span></button>' +
+              '<label class="jt-small" title="'+t('Antes de importar se prueba cada canal; los que no entregan video se omiten salvo que marques esto.')+'"><input type="checkbox" data-act="dead"'+(self.catalog.includeDead ? ' checked' : '')+'/> '+t('Importar también los caídos')+'</label>' +
               '<button type="button" is="emby-button" class="raised button-submit emby-button" data-act="import"'+(selected ? '' : ' disabled')+'><span>'+t('Importar {0} canal(es)', selected)+'</span></button></div>' +
               '<div class="jt-muted jt-small">'+t('{0} de {1} canales', shown.length, all.length)+'</div>' +
-              '<div class="jt-tableWrap"><table class="jt-table"><thead><tr><th></th><th>Logo</th><th>Canal</th><th>N.º</th><th>Categoría</th><th>Estado</th></tr></thead><tbody>';
+              '<div class="jt-tableWrap"><table class="jt-table"><thead><tr><th><input type="checkbox" data-act="allhead" aria-label="'+t('Elegir todos los visibles')+'"/></th><th>Logo</th><th>Canal</th><th>N.º</th><th>Categoría</th><th>Estado</th></tr></thead><tbody>';
           shown.forEach(function(c){
               var state = self.providerState(id, c, !!sel[c.id]);
               h += '<tr data-row="'+self.esc(c.id)+'"><td><input type="checkbox" data-id="'+self.esc(c.id)+'"'+(c.imported ? ' disabled' : '')+(sel[c.id] ? ' checked' : '')+' aria-label="'+t('Elegir {0}', self.esc(c.name))+'"/></td>' +
@@ -398,6 +529,15 @@
               var again = document.getElementById('catBody-' + id).querySelector('[data-act="filter"]');
               again.focus(); try { again.setSelectionRange(pos, pos); } catch(x){}
           });
+          // Checkbox del encabezado: marca o desmarca todo lo que está en pantalla (respeta el filtro). Los ya importados se ignoran.
+          var selectable = shown.filter(function(c){ return !c.imported; });
+          var allhead = body.querySelector('[data-act="allhead"]');
+          var syncHead = function(){
+              if(!allhead) return;
+              var marked = selectable.filter(function(c){ return sel[c.id]; }).length;
+              allhead.checked = selectable.length > 0 && marked === selectable.length;
+              allhead.indeterminate = marked > 0 && marked < selectable.length;
+          };
           body.querySelectorAll('input[type="checkbox"][data-id]').forEach(function(cb){
               cb.addEventListener('change', function(){
                   sel[cb.dataset.id] = cb.checked;
@@ -406,12 +546,26 @@
                   var btn = body.querySelector('[data-act="import"]');
                   btn.disabled = !n;
                   btn.querySelector('span').textContent = t('Importar {0} canal(es)', n);
+                  syncHead();
               });
           });
-          body.querySelector('[data-act="all"]').addEventListener('click', function(){ shown.forEach(function(c){ if(!c.imported) sel[c.id] = true; }); self.renderProviderTable(id); });
+          var markedShown = selectable.filter(function(c){ return sel[c.id]; }).length;
+          if(allhead){
+              allhead.checked = selectable.length > 0 && markedShown === selectable.length;
+              allhead.indeterminate = markedShown > 0 && markedShown < selectable.length;
+              allhead.disabled = selectable.length === 0;
+              allhead.addEventListener('change', function(){
+                  var on = allhead.checked;
+                  selectable.forEach(function(c){ if(on){ sel[c.id] = true; } else { delete sel[c.id]; } });
+                  self.renderProviderTable(id);
+              });
+          }
           body.querySelector('[data-act="none"]').addEventListener('click', function(){ self.catalog.sel[id] = {}; self.renderProviderTable(id); });
           body.querySelector('[data-act="reload"]').addEventListener('click', function(){ self.loadProviderChannels(id, true); });
           body.querySelector('[data-act="import"]').addEventListener('click', function(){ self.importProvider(id); });
+          body.querySelector('[data-act="dead"]').addEventListener('change', function(e){ self.catalog.includeDead = e.target.checked; });
+          var back =body.querySelector('[data-act="back"]');
+          if(back){ back.addEventListener('click', function(){ self.catalog.cat[id] = null; self.catalog.sel[id] = {}; self.loadProviderCategories(id, false); }); }
       },
       importProvider: function(id){
           var self = this;
@@ -424,12 +578,14 @@
           ids.forEach(function(k){ if(byId[k] && byId[k].similarId){ backupOf[k] = byId[k].similarId; } });
           Dashboard.showLoadingMsg();
           ApiClient.ajax({ type:'POST', url:'/JellyTV/providers/' + encodeURIComponent(id) + '/import', contentType:'application/json', dataType:'json',
-              data: JSON.stringify({ ChannelIds: ids, ExitCountry: document.getElementById('catExit').value || null, BackupOf: backupOf }) }).then(function(r){
+              data: JSON.stringify({ ChannelIds: ids, ExitCountry: document.getElementById('catExit').value || null, BackupOf: backupOf, Category: (self.catalog.cat && self.catalog.cat[id]) || null, IncludeDead: !!self.catalog.includeDead }) }).then(function(r){
               Dashboard.hideLoadingMsg();
               self.catalog.channels = {};
+              var dead = (r.dead || []).map(function(d){ return d.name + (d.error ? ' (' + jtServerMsg(d.error) + ')' : ''); });
+              var deadMsg = !dead.length ? '' : ' ' + (r.deadImported ? t('Importados aunque están caídos: {0}.', dead.join(', ')) : t('Omitidos por no entregar video: {0}.', dead.join(', ')));
               self.reloadConfig(function(){
                   self.loadCatalog();
-                  self.notify(t('{0} canal(es) importado(s)', r.imported) + (r.backedUp ? t(', {0} como respaldo de un canal que ya tenías', r.backedUp) : '') + (r.existing ? t(', {0} ya estaban', r.existing) : '') + '.' + (r.guideAdded ? ' ' + t('La guía del proveedor se añadió a las fuentes EPG: sincronízala para ver la programación.') : ''), (r.imported || r.backedUp) ? 'ok' : 'warn');
+                  self.notify(t('{0} canal(es) importado(s)', r.imported) + (r.backedUp ? t(', {0} como respaldo de un canal que ya tenías', r.backedUp) : '') + (r.existing ? t(', {0} ya estaban', r.existing) : '') + '.' + deadMsg + (r.guideAdded ? ' ' + t('La guía del proveedor se añadió a las fuentes EPG: sincronízala para ver la programación.') : ''), (r.imported || r.backedUp) && !dead.length ? 'ok' : 'warn');
               });
           }, function(xhr){
               Dashboard.hideLoadingMsg();
@@ -455,13 +611,13 @@
       updateBanner: function(total, alive, dead, epg){
           var b = document.getElementById('jtStatusBanner');
           if(!b) return;
+          // El estado de salud (vivos/caídos) ya se ve en el grid de estadísticas y en la columna Salud.
+          // El banner solo avisa de lo que no se muestra en ninguna otra parte.
           var msg = '';
           var tone = '';
           if(!total){ msg = t('Aún no hay canales configurados. Empieza en la pestaña Canales.'); }
-          else if(dead > 0){ msg = t('{0} canal(es) caído(s) de {1}. Revisa la columna Salud en Canales.', dead, total); tone = 'warn'; }
-          else if(alive > 0){ msg = t('Todos los canales comprobados están vivos ({0}/{1}).', alive, total); tone = 'ok'; }
-          else { msg = t('Hay {0} canal(es) sin comprobación de salud.', total); }
-          if(total && !epg){ msg += ' ' + t('No hay fuentes EPG habilitadas.'); tone = tone || 'warn'; }
+          else if(!epg){ msg = t('No hay fuentes EPG habilitadas.'); tone = 'warn'; }
+          if(!msg){ b.className = 'jt-banner'; b.textContent = ''; return; }
           b.className = 'jt-banner show ' + tone;
           b.textContent = msg;
       },
@@ -604,8 +760,8 @@
               h = '<tr><td colspan="7" class="jt-empty">'+(all.length===0?t('No hay canales. Haz clic en <strong>+ Agregar canal</strong>.'):'Sin resultados para el filtro.')+'</td></tr>';
           } else {
               ch.forEach(function(c){
-                  var types=['Directo','FAST','Tokenizado'];
-                  var typeBadges=['jt-badge-green','jt-badge-blue','jt-badge-yellow'];
+                  var types=['Directo','FAST','Extraído','Xtream Codes','STBEmu'];
+                  var typeBadges=['jt-badge-green','jt-badge-blue','jt-badge-yellow','jt-badge-blue','jt-badge-blue'];
                   var health = c.LastCheckAlive===true?(!c.IsEnabled&&!c.AutoDisabled?'<span class="jt-badge jt-badge-green" title="Responde: ya puedes encenderlo">Vivo · ya puede encenderse</span>':'<span class="jt-badge jt-badge-green">Vivo</span>'):
                                c.LastCheckAlive===false?'<span class="jt-badge jt-badge-red">Caído</span>':
                                '<span class="jt-badge jt-badge-gray">—</span>';
@@ -749,11 +905,10 @@
               h += '<div class="jt-small" id="srcHealth_'+i+'" style="margin-bottom:6px;">'+self.sourceHealthHtml(s)+' <button is="emby-button" type="button" class="raised emby-button jt-secondary" style="padding:2px 8px;font-size:.72em;" onclick="JellyTV.checkSourceNow('+i+')"><span>Comprobar ahora</span></button></div>';
               h += '<div class="inputContainer"><input id="srcUrl_'+i+'" is="emby-input" type="text" value="'+self.esc(s.Url)+'" placeholder="https://host/stream.m3u8" label="URL del stream *"/></div>';
               h += '<div class="jt-src-opts">';
-              h += '<div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="srcType_'+i+'">Tipo</label><select id="srcType_'+i+'" is="emby-select" class="emby-select"><option value="0"'+(s.Type===0?' selected':'')+'>Directo</option><option value="1"'+(s.Type===1?' selected':'')+'>FAST</option><option value="2"'+(s.Type===2?' selected':'')+'>Tokenizado</option></select></div>';
-              h += '<div class="checkboxContainer" id="srcSessionWrap_'+i+'" style="'+(s.Type===2?'':'display:none')+'"><input id="srcSession_'+i+'" type="checkbox"'+(s.SessionToken?' checked':'')+'/><label class="checkboxLabel emby-checkbox-label" for="srcSession_'+i+'">Token de sesión (dura horas)</label></div>';
+              h += '<div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="srcType_'+i+'">Tipo</label><select id="srcType_'+i+'" is="emby-select" class="emby-select"><option value="0"'+(s.Type===0?' selected':'')+'>Directo</option><option value="1"'+(s.Type===1?' selected':'')+'>FAST</option><option value="2"'+(s.Type===2?' selected':'')+'>Extraído</option><option value="3"'+(s.Type===3?' selected':'')+'>Xtream Codes</option></select></div>';
               h += '<div class="checkboxContainer"><input id="srcOn_'+i+'" type="checkbox"'+(s.IsEnabled?' checked':'')+'/><label class="checkboxLabel emby-checkbox-label" for="srcOn_'+i+'">Habilitada</label></div>';
               h += '</div>';
-              h += '<div class="jt-m-hint" id="srcHint_'+i+'" style="'+(s.Type===2?'':'display:none')+'"></div>';
+              h += '<div class="jt-m-hint" id="srcHint_'+i+'" style="'+(s.Type===2||s.Type===3?'':'display:none')+'"></div>';
               var countries = self.proxyCountries();
               var exit = (s.ExitCountry || '').toUpperCase();
               if(countries.length || exit){
@@ -769,22 +924,22 @@
           for(var j=0;j<srcs.length;j++){
               (function(idx){
                   var sel = document.getElementById('srcType_'+idx);
-                  var chk = document.getElementById('srcSession_'+idx);
                   var refresh = function(){
-                      var tokenized = sel && sel.value === '2';
+                      var val = sel ? sel.value : '0';
+                      var tokenized = val === '2';
+                      var xtream = val === '3';
                       var exitWrap = document.getElementById('srcExitWrap_'+idx);
                       if(exitWrap) exitWrap.style.display = tokenized ? 'none' : '';
-                      var wrap = document.getElementById('srcSessionWrap_'+idx);
-                      if(wrap) wrap.style.display = tokenized ? '' : 'none';
                       var hint = document.getElementById('srcHint_'+idx);
                       if(!hint) return;
-                      hint.style.display = tokenized ? '' : 'none';
-                      hint.textContent = chk && chk.checked
-                          ? 'Token de larga duración: se resuelve una vez, se comparte entre todos los clientes y se entrega directo al reproductor (Direct Play).'
-                          : 'Token efímero (segundos o minutos): el plugin lo renueva por su cuenta y sirve el canal por su relay HLS, con una sola conexión al proveedor sin importar cuántos clientes lo vean.';
+                      hint.style.display = (tokenized || xtream) ? '' : 'none';
+                      if(tokenized){
+                          hint.textContent = 'El plugin abre la página, extrae el m3u8 con su token y lo re-extrae por su cuenta al caducar. Se resuelve una vez y se comparte entre todos los clientes.';
+                      } else if(xtream){
+                          hint.textContent = 'Un canal suelto de una cuenta Xtream Codes. Pega su URL (…/live/usuario/clave/id.m3u8 o .ts). El plugin lo sirve por su relay HLS, que refresca el token de ventana corta por su cuenta, con una sola conexión al proveedor.';
+                      }
                   };
                   if(sel) sel.addEventListener('change', refresh);
-                  if(chk) chk.addEventListener('change', refresh);
                   refresh();
               })(j);
           }
@@ -804,10 +959,9 @@
           var box = document.getElementById('srcHealth_'+i);
           if(!s || !urlEl || !urlEl.value.trim() || !box) return;
           var type = parseInt(document.getElementById('srcType_'+i).value)||0;
-          var sess = !!document.getElementById('srcSession_'+i).checked;
           var exitEl = document.getElementById('srcExit_'+i);
           box.textContent = 'Comprobando…';
-          this.quickCheck(urlEl.value.trim(), type, (exitEl && type !== 2) ? exitEl.value : null, sess).then(function(al){
+          this.quickCheck(urlEl.value.trim(), type, (exitEl && type !== 2) ? exitEl.value : null, type === 2).then(function(al){
               s.IsAlive = !!al; s.LastCheckedAt = new Date().toISOString(); s.LastError = al ? null : 'No respondió la comprobación';
               box.innerHTML = self.sourceHealthHtml(s)+' <button is="emby-button" type="button" class="raised emby-button jt-secondary" style="padding:2px 8px;font-size:.72em;" onclick="JellyTV.checkSourceNow('+i+')"><span>Comprobar ahora</span></button>';
           });
@@ -838,7 +992,7 @@
               // Misma URL = misma fuente: conserva Id y salud (la fuente activa y el historial se enlazan por Id).
               var orig = this.modalSources[i];
               var same = !!(orig && orig.Id && orig.Url === url);
-              srcs.push({ Id: same ? orig.Id : self._guid(), Label: same ? orig.Label : null, IsAlive: same ? orig.IsAlive : null, LastError: same ? orig.LastError : null, LastCheckedAt: same ? orig.LastCheckedAt : null, Url: url, Type: typeVal, SessionToken: !!document.getElementById('srcSession_'+i).checked, IsEnabled: !!document.getElementById('srcOn_'+i).checked, ExitCountry: (exitEl && typeVal !== 2 && exitEl.value) ? exitEl.value : null });
+              srcs.push({ Id: same ? orig.Id : self._guid(), Label: same ? orig.Label : null, IsAlive: same ? orig.IsAlive : null, LastError: same ? orig.LastError : null, LastCheckedAt: same ? orig.LastCheckedAt : null, Url: url, Type: typeVal, SessionToken: typeVal === 2, IsEnabled: !!document.getElementById('srcOn_'+i).checked, ExitCountry: (exitEl && typeVal !== 2 && exitEl.value) ? exitEl.value : null });
           }
           if(srcs.length===0){ JellyTV.notify('Agrega al menos una fuente con URL.','warn'); return; }
           var id = document.getElementById('chEditId').value;

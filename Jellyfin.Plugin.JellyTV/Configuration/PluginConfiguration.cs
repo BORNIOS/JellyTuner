@@ -43,6 +43,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets hTTPS proxies used for chain resolution (not segment downloads).</summary>
     public List<ProxyEntry> Proxies { get; set; } = new();
 
+    /// <summary>Gets or sets the MAC portal accounts (Stalker/STBEmu) whose channels can be imported from the Catálogo.</summary>
+    public List<StalkerPortal> StalkerPortals { get; set; } = new();
+
+    /// <summary>Gets or sets the Xtream Codes accounts whose channels can be imported from the Catálogo.</summary>
+    public List<XtreamAccount> XtreamAccounts { get; set; } = new();
+
     /// <summary>
     /// Gets or sets how channels reach Jellyfin Live TV:
     /// <c>"Auto"</c> (default) publishes the plugin's own <c>ILiveTvService</c> unless an M3U tuner
@@ -153,7 +159,7 @@ public class PluginConfiguration : BasePluginConfiguration
         foreach (var property in typeof(PluginConfiguration).GetProperties())
         {
             if (!property.CanRead || !property.CanWrite
-                || property.Name is nameof(Channels) or nameof(Proxies) or nameof(EpgSources))
+                || property.Name is nameof(Channels) or nameof(Proxies) or nameof(EpgSources) or nameof(StalkerPortals) or nameof(XtreamAccounts))
             {
                 continue;
             }

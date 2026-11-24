@@ -107,23 +107,28 @@ public class JellyTVController : ControllerBase
             RefreshPersistedTunerM3u();
             PluginLog.Info("[CONFIG] Configuración guardada correctamente.");
 
-            // Una fuente nueva o editada quedaba en "–" hasta la siguiente pasada programada: se revisan ya
-            // solo los canales encendidos con alguna fuente nunca comprobada.
-            var neverChecked = live.Channels
-                .Where(channel => channel.IsEnabled && channel.Sources.Any(source => source.IsEnabled && source.IsAlive is null && !string.IsNullOrWhiteSpace(source.Url)))
-                .ToList();
-            var healthCheck = plugin.ChannelHealthCheck;
-            if (neverChecked.Count > 0 && healthCheck is not null && !healthCheck.IsRunning)
-            {
-                RunHealthCheckInBackground("post-save", neverChecked, false, live, healthCheck);
-            }
-
+            CheckNeverCheckedInBackground("post-save");
             return Ok(new { saved = true });
         }
         catch (Exception ex)
         {
             PluginLog.Error("[CONFIG] Error al guardar configuración", ex);
             return StatusCode(500, new { error = ex.Message });
+        }
+    }
+
+    // Una fuente nueva o editada quedaba en "–" hasta la siguiente pasada programada: se revisan ya solo los canales encendidos
+    // con alguna fuente nunca comprobada (al guardar el panel y al importar del Catálogo).
+    private void CheckNeverCheckedInBackground(string source)
+    {
+        var live = P.Configuration;
+        var neverChecked = live.Channels
+            .Where(channel => channel.IsEnabled && channel.Sources.Any(s => s.IsEnabled && s.IsAlive is null && !string.IsNullOrWhiteSpace(s.Url)))
+            .ToList();
+        var healthCheck = P.ChannelHealthCheck;
+        if (neverChecked.Count > 0 && healthCheck is not null && !healthCheck.IsRunning)
+        {
+            RunHealthCheckInBackground(source, neverChecked, false, live, healthCheck);
         }
     }
 
@@ -264,7 +269,9 @@ public class JellyTVController : ControllerBase
             // La playlist expuesta SIEMPRE apunta al relay (también los Directo): un cliente externo nunca recibe la URL del
             // proveedor, y el relay aporta failover entre fuentes, métricas y limpieza. Se pide relay=1 para que un Directo
             // no se redirija de vuelta al proveedor (el 302 solo aplica al Live TV nativo de Jellyfin).
-            var streamUrl = BuildRelayStreamUrl(baseUrl, active.Url, ch.Id, asTs);
+            // Un portal MAC o Xtream entrega MPEG-TS continuo: anunciarlo como .m3u8 hace que el navegador lo pida como HLS (Direct Play) y
+            // lo descarte en bucle. Como flujo .ts, Jellyfin lo remuxea con ffmpeg para los clientes que no reproducen TS.
+            var streamUrl = BuildRelayStreamUrl(baseUrl, active.Url, ch.Id, asTs || P.Providers.TryGetContinuousTs(active.Url, out _));
 
             if (P.Configuration?.VerboseLogging == true)
             {
@@ -487,17 +494,41 @@ public class JellyTVController : ControllerBase
                 var sourceUrl = candidate.Url;
                 var sourceType = candidate.Type;
 
-                // Tokenizado siempre vía HLS: el path .ts directo reconecta y se congela.
+                // Extraído: el path .ts directo reconecta y se congela; siempre vía HLS.
                 if (ChannelEntry.IsTokenizedType(sourceType) && sourceUrl.EndsWith(".ts", StringComparison.OrdinalIgnoreCase))
                 {
                     sourceUrl = sourceUrl[..^3] + ".m3u8";
-                    PluginLog.Info($"[STREAM] Tokenizado: normalizado .ts -> .m3u8: {sourceUrl}");
+                    PluginLog.Info($"[STREAM] Extraído: normalizado .ts -> .m3u8: {sourceUrl}");
+                }
+
+                // Xtream: el .ts de Xtream corta cada ventana de token (~15 s); su .m3u8 deja que el relay HLS siga sin cortes.
+                if (ChannelEntry.IsXtreamType(sourceType) && sourceUrl.EndsWith(".ts", StringComparison.OrdinalIgnoreCase))
+                {
+                    sourceUrl = sourceUrl[..^3] + ".m3u8";
+                    PluginLog.Info($"[STREAM] Xtream: normalizado .ts -> .m3u8: {sourceUrl}");
                 }
 
                 // ── .ts path: direct stream (solo Directo/FAST) ──
                 if (sourceUrl.EndsWith(".ts", StringComparison.OrdinalIgnoreCase))
                 {
                     return await StreamTsDirectAsync(sourceUrl, candidate.ExitCountry, cancellationToken).ConfigureAwait(false);
+                }
+
+                // ── Portal MAC / Xtream: MPEG-TS continuo. Sin sesión de relay (un solo flujo, nada que reescribir). El portal MAC pide
+                // un enlace nuevo por reconexión (create_link) y recibe su latido mientras se ve; Xtream usa una URL fija.
+                if (P.Providers.TryGetContinuousTs(sourceUrl, out var continuous))
+                {
+                    var link = (await P.Providers.ResolveAsync(sourceUrl, cancellationToken).ConfigureAwait(false)).FinalUrl;
+                    using var viewing = continuous.BeginViewing();
+                    RelayMetrics.Time(SessionManagerService.StableId(sourceUrl), "open.relayMs", openTimer.Elapsed.TotalMilliseconds);
+                    var continuousUrl = sourceUrl;
+                    return await StreamTsDirectAsync(
+                        link,
+                        null,
+                        cancellationToken,
+                        continuous.ReopenPerConnection
+                            ? async ct => (await P.Providers.ResolveAsync(continuousUrl, ct).ConfigureAwait(false)).FinalUrl
+                            : null).ConfigureAwait(false);
                 }
 
                 // ── .m3u8 path: HLS playlist proxy (fetch, rewrite, cache) ──
@@ -719,9 +750,9 @@ public class JellyTVController : ControllerBase
         }
     }
 
-    /// <summary>Same normalization GetStream applies before creating a session (tokenized .ts → .m3u8).</summary>
+    /// <summary>Same normalization GetStream applies before creating a session (Extraído/Xtream .ts → .m3u8).</summary>
     private static string NormalizeSessionUrl(ChannelSource source) =>
-        ChannelEntry.IsTokenizedType(source.Type) && source.Url.EndsWith(".ts", StringComparison.OrdinalIgnoreCase)
+        (ChannelEntry.IsTokenizedType(source.Type) || ChannelEntry.IsXtreamType(source.Type)) && source.Url.EndsWith(".ts", StringComparison.OrdinalIgnoreCase)
             ? source.Url[..^3] + ".m3u8"
             : source.Url;
 
@@ -847,7 +878,7 @@ public class JellyTVController : ControllerBase
             sb.AppendLine(CultureInfo.InvariantCulture, $"  IsHls      = {s.LastResolved?.IsHls}");
             sb.AppendLine(CultureInfo.InvariantCulture, $"  Expiry     = {s.LastResolved?.TokenExpiry?.ToString("O") ?? "unknown"}");
             sb.AppendLine(CultureInfo.InvariantCulture, $"  LastAccess = {s.LastAccessedAt:O}");
-            sb.AppendLine(CultureInfo.InvariantCulture, $"  Kind       = {(s.ChannelType == ChannelEntry.TokenizedType ? (s.SessionToken ? "token-de-sesion" : "token-efimero") : (s.ChannelType == ChannelEntry.FastType ? "fast" : "directo"))}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"  Kind       = {(s.ChannelType == ChannelEntry.TokenizedType ? (s.SessionToken ? "token-de-sesion" : "token-efimero") : s.ChannelType == ChannelEntry.XtreamType ? "xtream" : s.ChannelType == ChannelEntry.StbEmuType ? "stbemu" : s.ChannelType == ChannelEntry.FastType ? "fast" : "directo")}");
             sb.AppendLine();
         }
 
@@ -905,7 +936,189 @@ public class JellyTVController : ControllerBase
     [HttpGet("providers")]
     [Authorize(Policy = Policies.RequiresElevation)]
     public IActionResult GetProviders()
-        => Ok(P.Providers.All.Select(p => new { id = p.Id, name = p.Name, imported = ProviderCatalogService.CountImported(P.Configuration, p.Id) }));
+        => Ok(P.Providers.All.Select(p => new
+        {
+            id = p.Id,
+            name = p.Name,
+            imported = ProviderCatalogService.CountImported(P.Configuration, p.Id),
+            categorized = p is ICategorizedProvider,
+            // Para quitar la cuenta desde la UI: el tipo y su id (los proveedores fijos no se quitan).
+            accountKind = p is StalkerProvider ? "portal" : p is XtreamProvider ? "xtream" : null,
+            accountId = (p as StalkerProvider)?.Portal.Id ?? (p as XtreamProvider)?.Account.Id
+        }));
+
+    /// <summary>
+    /// Adds a MAC portal account (Stalker/STBEmu) after checking that the portal accepts it.
+    /// </summary>
+    /// <param name="request">Portal address, MAC and optional name.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The new account with its expiry and number of categories.</returns>
+    [HttpPost("portals")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    public async Task<IActionResult> AddPortal([FromBody] StalkerPortal request, CancellationToken ct)
+    {
+        if (request is null)
+        {
+            return BadRequest(new { error = "Faltan la dirección del portal y la MAC." });
+        }
+
+        StalkerPortal portal;
+        try
+        {
+            portal = new StalkerPortal { Name = (request.Name ?? string.Empty).Trim(), Url = StalkerProvider.NormalizeBaseUrl(request.Url), Mac = StalkerProvider.NormalizeMac(request.Mac) };
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message.Split(" (Parameter", StringSplitOptions.None)[0] });
+        }
+
+        if (P.Configuration.StalkerPortals.Exists(p => string.Equals(p.Url, portal.Url, StringComparison.OrdinalIgnoreCase) && string.Equals(p.Mac, portal.Mac, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Conflict(new { error = "Esa cuenta (portal y MAC) ya está agregada." });
+        }
+
+        using var probe = new StalkerProvider(portal);
+        try
+        {
+            var (expires, categories) = await probe.CheckAsync(ct).ConfigureAwait(false);
+            P.Configuration.StalkerPortals.Add(portal);
+            P.SaveConfiguration();
+            PluginLog.Info($"[STB] Cuenta agregada: {probe.Name} ({categories} categorías).");
+            return Ok(new { id = StalkerProvider.ProviderId(portal.Id), name = probe.Name, expires, categories });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            PluginLog.Warn($"[STB] El portal {portal.Url} rechazó la cuenta: {ex.Message}");
+            return StatusCode(502, new { error = "El portal no aceptó la cuenta: " + ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Removes a MAC portal account. Its imported channels stay, but they stop playing until the account is added again.
+    /// </summary>
+    /// <param name="id">Account id.</param>
+    /// <returns>No content.</returns>
+    [HttpDelete("portals/{id}")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    public IActionResult DeletePortal(string id)
+    {
+        var removed = P.Configuration.StalkerPortals.RemoveAll(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (removed == 0)
+        {
+            return NotFound(new { error = "Cuenta desconocida." });
+        }
+
+        P.Providers.ForgetPortal(id);
+        P.SaveConfiguration();
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Adds an Xtream Codes account after checking that the server accepts it.
+    /// </summary>
+    /// <param name="request">Server, username and password (or a get.php/player_api link carrying them), plus an optional name.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The new account with its expiry, connection limit and number of categories.</returns>
+    [HttpPost("xtream")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    public async Task<IActionResult> AddXtream([FromBody] XtreamAccount request, CancellationToken ct)
+    {
+        if (request is null)
+        {
+            return BadRequest(new { error = "Faltan el servidor, el usuario y la contraseña." });
+        }
+
+        XtreamAccount account;
+        try
+        {
+            // Si pegan un enlace get.php/player_api con las credenciales en la query, se toman de ahí.
+            XtreamProvider.TryExtractCredentials(request.Url, out var linkUser, out var linkPass);
+            account = new XtreamAccount
+            {
+                Name = (request.Name ?? string.Empty).Trim(),
+                Url = XtreamProvider.NormalizeBaseUrl(request.Url),
+                Username = (string.IsNullOrWhiteSpace(request.Username) ? linkUser : request.Username)?.Trim() ?? string.Empty,
+                Password = (string.IsNullOrWhiteSpace(request.Password) ? linkPass : request.Password)?.Trim() ?? string.Empty
+            };
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message.Split(" (Parameter", StringSplitOptions.None)[0] });
+        }
+
+        if (string.IsNullOrWhiteSpace(account.Username) || string.IsNullOrWhiteSpace(account.Password))
+        {
+            return BadRequest(new { error = "Faltan el usuario y la contraseña." });
+        }
+
+        if (P.Configuration.XtreamAccounts.Exists(a => string.Equals(a.Url, account.Url, StringComparison.OrdinalIgnoreCase) && string.Equals(a.Username, account.Username, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Conflict(new { error = "Esa cuenta (servidor y usuario) ya está agregada." });
+        }
+
+        var probe = new XtreamProvider(account);
+        try
+        {
+            var (expires, maxConnections, categories) = await probe.CheckAsync(ct).ConfigureAwait(false);
+            P.Configuration.XtreamAccounts.Add(account);
+            P.SaveConfiguration();
+            PluginLog.Info($"[XC] Cuenta agregada: {probe.Name} ({categories} categorías, {maxConnections?.ToString(CultureInfo.InvariantCulture) ?? "?"} conexiones).");
+            return Ok(new { id = XtreamProvider.ProviderId(account.Id), name = probe.Name, expires, maxConnections, categories });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            PluginLog.Warn($"[XC] El servidor {account.Url} rechazó la cuenta: {ex.Message}");
+            return StatusCode(502, new { error = "El servidor no aceptó la cuenta: " + ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Removes an Xtream Codes account. Its imported channels stay, but they stop playing until the account is added again.
+    /// </summary>
+    /// <param name="id">Account id.</param>
+    /// <returns>No content.</returns>
+    [HttpDelete("xtream/{id}")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    public IActionResult DeleteXtream(string id)
+    {
+        var removed = P.Configuration.XtreamAccounts.RemoveAll(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (removed == 0)
+        {
+            return NotFound(new { error = "Cuenta desconocida." });
+        }
+
+        P.Providers.ForgetXtream(id);
+        P.SaveConfiguration();
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Lists the categories of a provider whose catalog is browsed by category (MAC portals).
+    /// </summary>
+    /// <param name="id">Provider id.</param>
+    /// <param name="refresh">Ignores the remembered list.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The categories.</returns>
+    [HttpGet("providers/{id}/categories")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    public async Task<IActionResult> GetProviderCategories(string id, [FromQuery] bool refresh, CancellationToken ct)
+    {
+        if (P.Providers.Get(id) is not ICategorizedProvider provider)
+        {
+            return NotFound(new { error = "Proveedor desconocido." });
+        }
+
+        try
+        {
+            var categories = await P.Providers.ListCategoriesAsync(provider, refresh, ct).ConfigureAwait(false);
+            return Ok(categories.Select(static c => new { id = c.Id, title = c.Title }));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            PluginLog.Warn($"[PROVIDER] No se pudieron leer las categorías de {provider.Name}: {ex.Message}");
+            return StatusCode(502, new { error = $"{provider.Name} no respondió: {ex.Message}" });
+        }
+    }
 
     /// <summary>
     /// Lists the catalog of a provider, as seen from the server's IP or through a proxy of the given country.
@@ -914,10 +1127,11 @@ public class JellyTVController : ControllerBase
     /// <param name="exit">Country the catalog is requested through (for example US); empty for the server's own IP.</param>
     /// <param name="refresh">Ignores the remembered catalog.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="category">Category to list, required for providers browsed by category (MAC portals).</param>
     /// <returns>The channels, marking those already imported.</returns>
     [HttpGet("providers/{id}/channels")]
     [Authorize(Policy = Policies.RequiresElevation)]
-    public async Task<IActionResult> GetProviderChannels(string id, [FromQuery] string? exit, [FromQuery] bool refresh, CancellationToken ct)
+    public async Task<IActionResult> GetProviderChannels(string id, [FromQuery] string? exit, [FromQuery] bool refresh, CancellationToken ct, [FromQuery] string? category = null)
     {
         var provider = P.Providers.Get(id);
         if (provider is null)
@@ -925,9 +1139,16 @@ public class JellyTVController : ControllerBase
             return NotFound(new { error = "Proveedor desconocido." });
         }
 
+        if (provider is ICategorizedProvider && string.IsNullOrWhiteSpace(category))
+        {
+            return BadRequest(new { error = "Elige una categoría." });
+        }
+
         try
         {
-            var channels = await P.Providers.ListAsync(provider, exit, refresh, ct).ConfigureAwait(false);
+            var channels = provider is ICategorizedProvider categorized
+                ? await P.Providers.ListCategoryAsync(categorized, category!, refresh, ct).ConfigureAwait(false)
+                : await P.Providers.ListAsync(provider, exit, refresh, ct).ConfigureAwait(false);
             var imported = P.Configuration.Channels
                 .SelectMany(static c => c.Sources)
                 .Select(static s => ProviderUrl.TryParseChannel(s.Url, out _, out var channelId) ? channelId : string.Empty)
@@ -975,13 +1196,30 @@ public class JellyTVController : ControllerBase
 
         try
         {
-            var catalog = await P.Providers.ListAsync(provider, request.ExitCountry, refresh: false, ct).ConfigureAwait(false);
-            var (imported, existing, backedUp, guideAdded) = ProviderCatalogService.Import(P.Configuration, provider, catalog, request.ChannelIds, request.ExitCountry, request.BackupOf);
+            var catalog = provider is ICategorizedProvider categorized
+                ? await P.Providers.ListCategoryAsync(categorized, request.Category ?? string.Empty, refresh: false, ct).ConfigureAwait(false)
+                : await P.Providers.ListAsync(provider, request.ExitCountry, refresh: false, ct).ConfigureAwait(false);
+            // Antes de importar se prueba cada canal elegido: lo que no entrega video no entra. Si se pidió importar también los caídos,
+            // la prueba no filtra nada, así que se omite —en portales es serial y lenta— y la salud la registra la revisión post-import.
+            var health = request.IncludeDead
+                ? new Dictionary<string, ChannelHealthStatus>(StringComparer.Ordinal)
+                : await CheckBeforeImportAsync(provider, catalog, request, ct).ConfigureAwait(false);
+            var chosen = request.IncludeDead ? request.ChannelIds : request.ChannelIds.Where(c => !health.TryGetValue(c, out var s) || s.IsAlive).ToList();
+            var names = catalog.GroupBy(static c => c.Id).ToDictionary(static g => g.Key, static g => g.First().Name, StringComparer.Ordinal);
+            var dead = health.Where(static h => !h.Value.IsAlive).Select(h => new { name = names.GetValueOrDefault(h.Key, h.Key), error = h.Value.ErrorMessage }).ToList();
+
+            var (imported, existing, backedUp, guideAdded) = chosen.Count == 0
+                ? (0, 0, 0, false)
+                : ProviderCatalogService.Import(P.Configuration, provider, catalog, chosen, request.ExitCountry, request.BackupOf);
             if (imported + backedUp > 0)
             {
+                RecordImportHealth(provider, health);
                 Plugin.NormalizeChannels(P.Configuration, persist: false);
                 P.SaveConfiguration();
-                PluginLog.Info($"[PROVIDER] {provider.Name}: {imported} canal(es) importado(s), {backedUp} como respaldo, {existing} ya estaban{(guideAdded ? "; guía añadida" : string.Empty)}.");
+                PluginLog.Info($"[PROVIDER] {provider.Name}: {imported} canal(es) importado(s), {backedUp} como respaldo, {existing} ya estaban, {dead.Count} caído(s){(request.IncludeDead ? " importados igual" : " omitidos")}{(guideAdded ? "; guía añadida" : string.Empty)}.");
+
+                // Lo que no se pudo probar antes (sin servicio de salud) se comprueba ya, no en la siguiente pasada programada.
+                CheckNeverCheckedInBackground("post-import");
 
                 // Los canales importados traen su guía del catálogo: se sincroniza ya, sin esperar a la próxima ronda.
                 if (!P.EpgFilter.IsRunning)
@@ -990,12 +1228,78 @@ public class JellyTVController : ControllerBase
                 }
             }
 
-            return Ok(new { imported, existing, backedUp, guideAdded });
+            return Ok(new { imported, existing, backedUp, guideAdded, dead, deadImported = request.IncludeDead });
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             PluginLog.Warn($"[PROVIDER] No se pudo importar de {provider.Name}: {ex.Message}");
             return StatusCode(502, new { error = $"{provider.Name} no respondió: {ex.Message}" });
+        }
+    }
+
+    // Prueba los canales elegidos tal como se reproducirán (resolviendo la dirección del proveedor). Un portal MAC se prueba de uno en
+    // uno: cada prueba ocupa una conexión de la cuenta y muchas cuentas solo permiten una o dos.
+    private static async Task<Dictionary<string, ChannelHealthStatus>> CheckBeforeImportAsync(IChannelProvider provider, IReadOnlyList<ProviderChannel> catalog, ProviderImportRequest request, CancellationToken ct)
+    {
+        var result = new Dictionary<string, ChannelHealthStatus>(StringComparer.Ordinal);
+        var healthCheck = P.ChannelHealthCheck;
+        if (healthCheck is null)
+        {
+            return result;
+        }
+
+        var wanted = request.ChannelIds.ToHashSet(StringComparer.Ordinal);
+        var channels = catalog.Where(c => wanted.Contains(c.Id)).DistinctBy(static c => c.Id).ToList();
+        // STBEmu (TS continuo) y Xtream se prueban de uno en uno: cada prueba ocupa una conexión de la cuenta y muchas cuentas solo
+        // permiten una o dos. Cada canal se prueba con el tipo de lo que ES (Xtream como Xtream, el resto como FAST).
+        var probeType = provider is XtreamProvider ? ChannelEntry.XtreamType
+            : provider is StalkerProvider ? ChannelEntry.StbEmuType
+            : ChannelEntry.FastType;
+        using var gate = new SemaphoreSlim(provider is IContinuousTsProvider or XtreamProvider ? 1 : 4);
+        await Task.WhenAll(channels.Select(async channel =>
+        {
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var status = await healthCheck.CheckChannelAsync(channel.Name, ProviderUrl.Channel(provider.Id, channel.Id), probeType, false, forceRefresh: true, request.ExitCountry, ct).ConfigureAwait(false);
+                lock (result)
+                {
+                    result[channel.Id] = status;
+                }
+            }
+            finally
+            {
+                gate.Release();
+            }
+        })).ConfigureAwait(false);
+
+        PluginLog.Info($"[PROVIDER] {provider.Name}: prueba antes de importar → {result.Values.Count(static s => s.IsAlive)} vivo(s), {result.Values.Count(static s => !s.IsAlive)} caído(s).");
+        return result;
+    }
+
+    // Lo probado antes de importar queda como la salud de cada fuente nueva: no hace falta volver a probarla al guardar.
+    private static void RecordImportHealth(IChannelProvider provider, Dictionary<string, ChannelHealthStatus> health)
+    {
+        var touched = new List<ChannelEntry>();
+        foreach (var channel in P.Configuration.Channels)
+        {
+            foreach (var source in channel.Sources.Where(static s => s.IsAlive is null))
+            {
+                if (ProviderUrl.TryParseChannel(source.Url, out var providerId, out var channelId)
+                    && string.Equals(providerId, provider.Id, StringComparison.OrdinalIgnoreCase)
+                    && health.TryGetValue(channelId, out var status))
+                {
+                    source.IsAlive = status.IsAlive;
+                    source.LastCheckedAt = status.CheckedAt;
+                    source.LastError = status.IsAlive ? null : status.ErrorMessage;
+                    touched.Add(channel);
+                }
+            }
+        }
+
+        if (touched.Count > 0)
+        {
+            P.ChannelCatalog?.RecordHealth(touched.Distinct().ToList());
         }
     }
 
@@ -2370,11 +2674,11 @@ public class JellyTVController : ControllerBase
     }
 
     // ── Direct stream with reconnect: no channels, no complexity ──────────
-    private async Task<IActionResult> StreamTsDirectAsync(string sourceUrl, string? exitCountry, CancellationToken ct)
+    private async Task<IActionResult> StreamTsDirectAsync(string sourceUrl, string? exitCountry, CancellationToken ct, Func<CancellationToken, Task<string>>? reopen = null)
     {
         Response.ContentType = "video/mp2t";
         Response.Headers["Cache-Control"] = "no-cache, no-store";
-        PluginLog.Info($"[StreamTS] Starting direct stream for {sourceUrl}");
+        PluginLog.Info($"[StreamTS] Starting direct stream for {PluginLog.Redact(sourceUrl)}");
 
         int round = 0;
         while (!ct.IsCancellationRequested)
@@ -2382,11 +2686,21 @@ public class JellyTVController : ControllerBase
             round++;
             try
             {
+                // Un origen que entrega enlaces de un solo flujo (portal MAC) da uno nuevo para cada reconexión.
+                if (round > 1 && reopen is not null)
+                {
+                    sourceUrl = await reopen(ct).ConfigureAwait(false);
+                }
+
                 using var handler = new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 15, UseCookies = false };
                 using var directClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
                 var client = UpstreamClientService.RequiresExit(exitCountry) ? Upstream.For(exitCountry, sourceUrl) : directClient;
                 PluginLog.Info($"[StreamTS] Round {round}: connecting...");
-                using var response = await client.GetAsync(sourceUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                // Muchos servidores Xtream/IPTV cortan o rechazan el flujo .ts si no llega un User-Agent de reproductor; se envía el mismo
+                // que usa el catálogo (que sí conecta). Sin esto, el MPEG-TS continuo caía a los pocos segundos.
+                using var request = new HttpRequestMessage(HttpMethod.Get, sourceUrl);
+                request.Headers.TryAddWithoutValidation("User-Agent", Plugin.EffectiveUserAgent());
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
                 var finalUrl = response.RequestMessage?.RequestUri?.ToString() ?? sourceUrl;
                 PluginLog.Info($"[StreamTS] Round {round}: connected → {finalUrl}, streaming bytes...");

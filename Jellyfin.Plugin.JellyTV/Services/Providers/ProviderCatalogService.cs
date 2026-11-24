@@ -24,6 +24,9 @@ internal sealed class ProviderCatalogService
     private readonly UpstreamClientService _upstream;
     private readonly IReadOnlyList<IChannelProvider> _providers;
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, IReadOnlyList<ProviderChannel> Channels)> _lists = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (DateTimeOffset At, IReadOnlyList<ProviderCategory> Categories)> _categories = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, StalkerProvider> _portals = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, XtreamProvider> _xtream = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProviderCatalogService"/> class.
@@ -45,14 +48,133 @@ internal sealed class ProviderCatalogService
         _providers = providers;
     }
 
-    /// <summary>Gets los proveedores disponibles.</summary>
-    internal IReadOnlyList<IChannelProvider> All => _providers;
+    /// <summary>Gets los proveedores disponibles: los fijos y una entrada por cada cuenta de portal MAC o Xtream configurada.</summary>
+    internal IReadOnlyList<IChannelProvider> All => [.. _providers, .. Portals(), .. XtreamAccounts()];
 
     /// <summary>Busca un proveedor por su id.</summary>
     /// <param name="id">Id del proveedor.</param>
     /// <returns>El proveedor, o <c>null</c> si no existe.</returns>
     internal IChannelProvider? Get(string id)
-        => _providers.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
+        => All.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>El proveedor de TS continuo (portal MAC o Xtream) al que pertenece la dirección interna de un canal.</summary>
+    /// <param name="url">Dirección interna (<c>jtv-provider://stb-…</c> o <c>…/xc-…/channel/…</c>).</param>
+    /// <param name="provider">El proveedor.</param>
+    /// <returns><c>true</c> si la dirección es de un portal o cuenta Xtream configurados.</returns>
+    internal bool TryGetContinuousTs(string? url, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IContinuousTsProvider? provider)
+    {
+        provider = ProviderUrl.TryParseChannel(url, out var providerId, out _) ? Get(providerId) as IContinuousTsProvider : null;
+        return provider is not null;
+    }
+
+    /// <summary>Olvida la sesión y el catálogo recordado de una cuenta de portal MAC (al borrarla o editarla).</summary>
+    /// <param name="portalId">Id de la cuenta.</param>
+    internal void ForgetPortal(string portalId) => Forget(_portals, portalId, StalkerProvider.ProviderId(portalId), static p => p.Dispose());
+
+    /// <summary>Olvida el catálogo recordado de una cuenta Xtream (al borrarla o editarla).</summary>
+    /// <param name="accountId">Id de la cuenta.</param>
+    internal void ForgetXtream(string accountId) => Forget(_xtream, accountId, XtreamProvider.ProviderId(accountId), static _ => { });
+
+    private void Forget<T>(ConcurrentDictionary<string, T> instances, string accountId, string providerId, Action<T> dispose)
+    {
+        if (instances.TryRemove(accountId, out var old))
+        {
+            dispose(old);
+        }
+
+        foreach (var key in _lists.Keys.Where(k => k.StartsWith(providerId + "|", StringComparison.Ordinal)).Concat(_categories.Keys.Where(k => k.StartsWith(providerId + "|", StringComparison.Ordinal))).ToList())
+        {
+            _lists.TryRemove(key, out _);
+            _categories.TryRemove(key, out _);
+        }
+    }
+
+    /// <summary>Lista las categorías de un proveedor por categorías (se recuerdan 15 minutos).</summary>
+    /// <param name="provider">Proveedor.</param>
+    /// <param name="refresh">Ignora lo recordado.</param>
+    /// <param name="cancellationToken">Cancelación.</param>
+    /// <returns>Las categorías.</returns>
+    internal async Task<IReadOnlyList<ProviderCategory>> ListCategoriesAsync(ICategorizedProvider provider, bool refresh, CancellationToken cancellationToken)
+    {
+        var key = provider.Id + "|categories";
+        if (!refresh && _categories.TryGetValue(key, out var cached) && DateTimeOffset.UtcNow - cached.At < ListCacheLifetime)
+        {
+            return cached.Categories;
+        }
+
+        using var lease = Lease(null, "provider:" + provider.Id);
+        var categories = await provider.ListCategoriesAsync(lease.Client, cancellationToken).ConfigureAwait(false);
+        _categories[key] = (DateTimeOffset.UtcNow, categories);
+        PluginLog.Info($"[PROVIDER] {provider.Name}: {categories.Count} categorías.");
+        return categories;
+    }
+
+    /// <summary>Lista los canales de una categoría (se recuerdan 15 minutos por categoría).</summary>
+    /// <param name="provider">Proveedor.</param>
+    /// <param name="categoryId">Id de la categoría.</param>
+    /// <param name="refresh">Ignora lo recordado.</param>
+    /// <param name="cancellationToken">Cancelación.</param>
+    /// <returns>Los canales de la categoría.</returns>
+    internal async Task<IReadOnlyList<ProviderChannel>> ListCategoryAsync(ICategorizedProvider provider, string categoryId, bool refresh, CancellationToken cancellationToken)
+    {
+        var key = provider.Id + "|cat:" + categoryId;
+        if (!refresh && _lists.TryGetValue(key, out var cached) && DateTimeOffset.UtcNow - cached.At < ListCacheLifetime)
+        {
+            return cached.Channels;
+        }
+
+        // Los nombres de las categorías acompañan a cada canal (de ahí sale su categoría en el plugin).
+        await ListCategoriesAsync(provider, refresh: false, cancellationToken).ConfigureAwait(false);
+        using var lease = Lease(null, "provider:" + provider.Id);
+        var channels = await provider.ListCategoryAsync(categoryId, lease.Client, cancellationToken).ConfigureAwait(false);
+        _lists[key] = (DateTimeOffset.UtcNow, channels);
+        PluginLog.Info($"[PROVIDER] {provider.Name}: {channels.Count} canales en la categoría {categoryId}.");
+        return channels;
+    }
+
+    // Una instancia por cuenta (guarda la sesión del portal); se rehace si cambian su dirección o su MAC.
+    private IEnumerable<StalkerProvider> Portals()
+    {
+        foreach (var portal in Plugin.Instance?.Configuration.StalkerPortals ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(portal.Id) || string.IsNullOrWhiteSpace(portal.Url) || string.IsNullOrWhiteSpace(portal.Mac))
+            {
+                continue;
+            }
+
+            var current = _portals.GetOrAdd(portal.Id, _ => new StalkerProvider(portal));
+            if (!ReferenceEquals(current.Portal, portal)
+                && (current.Portal.Url != portal.Url || current.Portal.Mac != portal.Mac || current.Portal.Name != portal.Name))
+            {
+                ForgetPortal(portal.Id);
+                current = _portals.GetOrAdd(portal.Id, _ => new StalkerProvider(portal));
+            }
+
+            yield return current;
+        }
+    }
+
+    // Una instancia por cuenta Xtream; se rehace si cambian su servidor, usuario, contraseña o nombre.
+    private IEnumerable<XtreamProvider> XtreamAccounts()
+    {
+        foreach (var account in Plugin.Instance?.Configuration.XtreamAccounts ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(account.Id) || string.IsNullOrWhiteSpace(account.Url) || string.IsNullOrWhiteSpace(account.Username))
+            {
+                continue;
+            }
+
+            var current = _xtream.GetOrAdd(account.Id, _ => new XtreamProvider(account));
+            if (!ReferenceEquals(current.Account, account)
+                && (current.Account.Url != account.Url || current.Account.Username != account.Username || current.Account.Password != account.Password || current.Account.Name != account.Name))
+            {
+                ForgetXtream(account.Id);
+                current = _xtream.GetOrAdd(account.Id, _ => new XtreamProvider(account));
+            }
+
+            yield return current;
+        }
+    }
 
     /// <summary>Lista el catálogo de un proveedor (se recuerda 15 minutos por proveedor y país de salida).</summary>
     /// <param name="provider">Proveedor.</param>
@@ -101,7 +223,14 @@ internal sealed class ProviderCatalogService
         string? exitCountry,
         IReadOnlyDictionary<string, string>? backupOf = null)
     {
-        var exit = ProxyPoolService.NormalizeCountry(exitCountry);
+        // STBEmu y Xtream atan su enlace/token a la IP que lo pidió (su cliente no pasa por proxy); por eso ignoran el país de salida:
+        // reproducir por otra IP daría 403 o un falso "vivo". Los FAST públicos sí admiten salida por país.
+        var exit = provider is IContinuousTsProvider or XtreamProvider ? string.Empty : ProxyPoolService.NormalizeCountry(exitCountry);
+
+        // Cada canal guarda el tipo de lo que ES: Xtream como Xtream, STBEmu como STBEmu, los FAST públicos como FAST.
+        var importType = provider is XtreamProvider ? ChannelEntry.XtreamType
+            : provider is StalkerProvider ? ChannelEntry.StbEmuType
+            : ChannelEntry.FastType;
         var wanted = new HashSet<string>(channelIds, StringComparer.Ordinal);
         var known = config.Channels.SelectMany(static c => c.Sources).Select(static s => s.Url).ToHashSet(StringComparer.Ordinal);
         int imported = 0, existing = 0, backedUp = 0;
@@ -114,7 +243,7 @@ internal sealed class ProviderCatalogService
                 continue;
             }
 
-            var source = new ChannelSource { Label = provider.Name, Url = url, Type = ChannelEntry.FastType, ExitCountry = exit.Length > 0 ? exit : null };
+            var source = new ChannelSource { Label = provider.Name, Url = url, Type = importType, ExitCountry = exit.Length > 0 ? exit : null };
 
             // El administrador pidió que sea respaldo de un canal que ya tiene: se añade como última fuente y no se crea otro canal.
             string? targetId = null;
@@ -134,7 +263,7 @@ internal sealed class ProviderCatalogService
             config.Channels.Add(new ChannelEntry
             {
                 Name = channel.Name,
-                Type = ChannelEntry.FastType,
+                Type = importType,
                 Url = url,
                 Sources = [source],
                 LogoUrl = channel.Logo,
@@ -179,15 +308,17 @@ internal sealed class ProviderCatalogService
         using var lease = Lease(ExitCountryOf(url), url);
         var stream = await provider.ResolveStreamAsync(channelId, lease.Client, cancellationToken).ConfigureAwait(false);
         PluginLog.Info($"[PROVIDER] {provider.Name}: canal {channelId} resuelto.");
+        // STBEmu entrega MPEG-TS continuo (…/live.php?…&extension=ts), no una lista HLS. Xtream es HLS (…/live/u/p/id.m3u8).
+        var isHls = provider is not IContinuousTsProvider;
         return new ResolvedStream
         {
             OriginalUrl = url,
             FinalUrl = stream.Url,
             BaseUrl = BaseOf(stream.Url),
-            ContentType = "application/vnd.apple.mpegurl",
+            ContentType = isHls ? "application/vnd.apple.mpegurl" : "video/mp2t",
             ResolvedAt = DateTimeOffset.UtcNow,
             TokenExpiry = stream.Expiry,
-            IsHls = true,
+            IsHls = isHls,
             TokenValue = stream.Token,
             RedirectChain = [url, stream.Url],
             PlaylistPollUrl = stream.Url
@@ -240,7 +371,8 @@ internal sealed class ProviderCatalogService
         foreach (var (exitKey, ids) in groups)
         {
             var exit = exitKey.Length == 0 ? null : exitKey;
-            var catalog = ids.Count == 0 ? [] : await ListAsync(provider, exit, refresh: false, cancellationToken).ConfigureAwait(false);
+            // Un catálogo por categorías (miles de canales) no se baja entero para la guía: basta con los ids importados.
+            var catalog = ids.Count == 0 || provider is ICategorizedProvider ? [] : await ListAsync(provider, exit, refresh: false, cancellationToken).ConfigureAwait(false);
             var group = catalog.Where(c => ids.Contains(c.Id)).ToList();
 
             // Un canal que no está en el catálogo que ve este servidor (Plex enseña el de su país) sigue teniendo guía: se pide igual.

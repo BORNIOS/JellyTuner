@@ -33,6 +33,14 @@ public class HlsRewriterService
     /// </summary>
     private static readonly TimeSpan TokenRenewalCooldown = TimeSpan.FromSeconds(30);
 
+    // El origen de Xtream tarda hasta ~8 s en abrir una sesión en frío; con 5 s el primer pedido fallaba, el reproductor recibía un
+    // 500 y Jellyfin caía a transcodificar. 12 s cubre ese arranque y sigue por debajo de la espera de hls.js.
+    private static readonly TimeSpan XtreamPlaylistTimeout = TimeSpan.FromSeconds(12);
+
+    // Cuánto se reusa el token del CDN de Xtream antes de emitir otro: en las pruebas vivió ~40 s; a los 25 s queda margen para que
+    // no muera entre dos refrescos y nunca haya más de dos tokens vivos.
+    private static readonly TimeSpan XtreamTokenReuse = TimeSpan.FromSeconds(25);
+
     /// <summary>
     /// Intervalo por defecto para renovar proactivamente cuando el token no declara expiración.
     /// Es un respaldo conservador: renovar cada 9 s machacaba generadores que emiten tokens de
@@ -149,7 +157,10 @@ public class HlsRewriterService
             // Proxy rotation is disabled for the final playlist request.
             resolved = session.LastResolved
                 ?? throw new InvalidOperationException("Session has no resolved stream.");
-            var isTokenized = !string.IsNullOrWhiteSpace(resolved.TokenValue);
+
+            // Xtream tiene su propio manejo de tokens (abajo); no entra en la renovación genérica de los Extraídos.
+            var xtream = IsXtreamSession(session);
+            var isTokenized = !xtream && !string.IsNullOrWhiteSpace(resolved.TokenValue);
 
             // Renovacion proactiva: solo cerca de la expiracion real del token (o cada 45 s si el
             // token no la declara). Evita el bucle de 403 + re-resolve en tokens de horas.
@@ -170,9 +181,29 @@ public class HlsRewriterService
             string playlistContent;
             string finalPlaylistUrl;
             var fetchTimer = System.Diagnostics.Stopwatch.StartNew();
+            // Xtream: cada pedido al origen (…/live/u/p/id.m3u8, en PlaylistPollUrl) emite un token nuevo y cada token cuenta como
+            // una conexión activa de la cuenta (max_connections) hasta que caduca (~40 s). Pedir al origen en cada refresco acumula
+            // tokens, llena la cuenta y el CDN responde 403 en rachas. Por eso se reusa la URL del CDN ya emitida durante
+            // XtreamTokenReuse y solo después se emite otro: como mucho dos tokens vivos a la vez.
+            var xtreamOrigin = xtream ? resolved.PlaylistPollUrl : null;
+            var reuseCdn = xtream
+                && !string.IsNullOrWhiteSpace(xtreamOrigin)
+                && !string.Equals(resolved.FinalUrl, xtreamOrigin, StringComparison.Ordinal)
+                && session.LastTokenRenewedAt is { } minted
+                && DateTimeOffset.UtcNow - minted < XtreamTokenReuse;
+            var pollSource = xtream && !reuseCdn && !string.IsNullOrWhiteSpace(xtreamOrigin) ? xtreamOrigin : resolved.FinalUrl;
             try
             {
-                (playlistContent, finalPlaylistUrl) = await FetchPlaylistWithProxyRotationAsync(resolved.FinalUrl, isTokenized, session, cancellationToken)
+                (playlistContent, finalPlaylistUrl) = await FetchPlaylistWithProxyRotationAsync(pollSource, isTokenized, session, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (HttpRequestException ex) when (xtream && reuseCdn && IsAuthenticationFailure(ex))
+            {
+                // El token del CDN murió antes de lo previsto: se emite otro ya. Si el origen también rechaza, la excepción llega al
+                // manejo general, que sirve la última playlist y vuelve a intentar en el siguiente refresco.
+                PluginLog.Info("[HLS] Xtream: el token del CDN caducó; se pide uno nuevo al origen.");
+                pollSource = xtreamOrigin!;
+                (playlistContent, finalPlaylistUrl) = await FetchPlaylistWithProxyRotationAsync(pollSource, false, session, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (HttpRequestException ex) when (IsAuthenticationFailure(ex) && isTokenized)
@@ -240,7 +271,10 @@ public class HlsRewriterService
             // (token muerto que responde con HTML/login), descartarlo y usar la última buena.
             if (!LooksLikeHlsPlaylist(playlistContent))
             {
-                PluginLog.Warn($"[HLS] Upstream returned non-HLS content from {finalPlaylistUrl}; serving stale cache.");
+                // Muestra qué llegó (inicio del cuerpo, sin tokens) para distinguir una página de error, un cuerpo vacío o un video.
+                var preview = System.Text.RegularExpressions.Regex.Replace(
+                    playlistContent.Length > 160 ? playlistContent[..160] : playlistContent, "(token=|/hlsr/)[^&\"\\s]+", "$1***").ReplaceLineEndings(" ⏎ ");
+                PluginLog.Warn($"[HLS] Upstream returned non-HLS content from {finalPlaylistUrl} ({playlistContent.Length} chars: \"{preview}\"); serving stale cache.");
                 throw new InvalidOperationException("Upstream returned non-HLS content.");
             }
 
@@ -296,7 +330,23 @@ public class HlsRewriterService
             }
 
             playlistContent = normalizedMedia;
-            UpdateResolvedFinalUrl(resolved, finalPlaylistUrl);
+            if (xtream)
+            {
+                // Se guarda la URL del CDN (con su token) para reusarla en los siguientes refrescos, y cuándo se emitió si este pedido
+                // fue al origen. No se fija TokenValue: Xtream no usa la renovación genérica de tokens.
+                if (string.Equals(pollSource, xtreamOrigin, StringComparison.Ordinal))
+                {
+                    session.LastTokenRenewedAt = DateTimeOffset.UtcNow;
+                }
+
+                resolved.FinalUrl = finalPlaylistUrl;
+                resolved.BaseUrl = BuildBaseUrl(finalPlaylistUrl);
+            }
+            else
+            {
+                UpdateResolvedFinalUrl(resolved, finalPlaylistUrl);
+            }
+
             session.TokenKnownDead = false;
             // Incluye master + variante y las renovaciones de token: es lo que espera un espectador cuando el caché expira.
             RelayMetrics.Time(session.SessionId, "playlist.upstreamMs", fetchTimer.Elapsed.TotalMilliseconds);
@@ -315,6 +365,16 @@ public class HlsRewriterService
             var window = windowSeconds ?? 0;
             // FAST/direct/session-token streams use the player's normal HLS hold-back.
             double? startOffset = ephemeral && window > 6 ? Math.Max(3, window - (2 * (targetDurationSeconds ?? 2))) : null;
+
+            // Xtream: el proveedor rechaza el origen (403) en rachas de ~45 s cada pocos minutos y entretanto la playlist no avanza.
+            // Con el hold-back normal (~3 segmentos) el reproductor se queda sin video ~10 s; arrancando un segmento después del inicio
+            // de la ventana (~60 s detrás del vivo) tiene colchón para cruzar la racha, y al volver los segmentos siguientes siguen
+            // en la ventana del proveedor.
+            if (xtream && window > 3 * (targetDurationSeconds ?? 2))
+            {
+                startOffset = Math.Max(3, window - (targetDurationSeconds ?? 2));
+            }
+
             PluginLog.Info($"[HLS] Window={windowSeconds:F1}s TargetDur={targetDurationSeconds:F1}s Segments={segmentCount} StartOffset={startOffset?.ToString("F1", CultureInfo.InvariantCulture) ?? "client"}");
 
             // Re-apunta la sesión al master DESPUÉS del análisis de arriba (que necesitaba la base de la
@@ -716,7 +776,7 @@ public class HlsRewriterService
             UseCookies = false
         };
         using var fallbackClient = new HttpClient(cleanHandler, disposeHandler: false);
-        fallbackClient.Timeout = TimeSpan.FromSeconds(5);
+        fallbackClient.Timeout = session is not null && IsXtreamSession(session) ? XtreamPlaylistTimeout : TimeSpan.FromSeconds(5);
         fallbackClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", Plugin.EffectiveUserAgent());
 
         const int attempt = 1;
@@ -1350,7 +1410,7 @@ public class HlsRewriterService
 
     private static void AllowHost(string sessionId, string url)
     {
-        Plugin.Instance?.SessionManager?.GetSessionById(sessionId)?.AllowHostFromUrl(url);
+        Plugin.Instance?.SessionManager?.PeekSessionById(sessionId)?.AllowHostFromUrl(url);
     }
 
     private static string RelayKeyQuery()
@@ -1558,6 +1618,12 @@ public class HlsRewriterService
 
         return session.LastTokenRenewedAt is { } last && now - last >= DefaultProactiveRenewalInterval;
     }
+
+    // Xtream por su tipo o, para los importados antes de que existiera el tipo, por su dirección interna (jtv-provider://xc-…).
+    private static bool IsXtreamSession(StreamSession session)
+        => ChannelEntry.IsXtreamType(session.ChannelType)
+           || (ProviderUrl.TryParseChannel(session.UpstreamUrl, out var providerId, out _)
+               && providerId.StartsWith("xc-", StringComparison.Ordinal));
 
     private static void UpdateResolvedFinalUrl(ResolvedStream resolved, string finalUrl)
     {

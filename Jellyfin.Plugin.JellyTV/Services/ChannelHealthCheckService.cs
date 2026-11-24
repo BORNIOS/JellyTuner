@@ -27,6 +27,9 @@ public class ChannelHealthCheckService
     private const int MAXBYTESTODOWNLOAD = 5_000_000; // 5 MB max per fallback check
     private const int MINBYTESFORSUCCESS = 200_000;   // 200 KB minimum to consider "alive"
     private const int QuickCheckTimeoutSeconds = 20;
+
+    // Comienzo del cuerpo que se lee para saber si es video: 64 paquetes TS, o una lista HLS de sobra.
+    private const int ProbeBytes = 188 * 64;
     private const int RESOLVETIMEOUTSECONDS = 20;
     private const int REQUESTTIMEOUTSECONDS = 30;
     private const int FFMPEGTIMEOUTSECONDS = 18;
@@ -111,6 +114,22 @@ public class ChannelHealthCheckService
             };
         }
 
+        // Alguien lo está viendo: está vivo, y probarlo gastaría otra conexión de la cuenta y podría cortarle la imagen.
+        if (TryAssumeAliveFromActiveSession(channelName, channelUrl, channelType) is { } watched)
+        {
+            return watched;
+        }
+
+        // Xtream: cada comprobación emite un token y ocupa una conexión de la cuenta ~40 s. Varias seguidas (el editor, el guardado,
+        // la revisión de fondo) la llenaban y el proveedor cortaba la reproducción. Dentro de un minuto se reusa el último resultado
+        // aunque se pida forzar.
+        if (IsXtreamSource(channelUrl, channelType)
+            && _healthCache.TryGetValue(channelUrl, out var recent)
+            && DateTimeOffset.UtcNow - recent.Item2 < TimeSpan.FromMinutes(1))
+        {
+            return recent.Item1;
+        }
+
         // Check cache
         if (!forceRefresh && _healthCache.TryGetValue(channelUrl, out var cached))
         {
@@ -145,6 +164,15 @@ public class ChannelHealthCheckService
         if (channelType is ChannelEntry.DirectType or ChannelEntry.FastType)
         {
             var quick = await QuickCheckWithRetryAsync(channelName, channelUrl, exitCountry, ct).ConfigureAwait(false);
+            _healthCache[channelUrl] = (quick, DateTimeOffset.UtcNow);
+            return quick;
+        }
+
+        if (ChannelEntry.IsXtreamType(channelType))
+        {
+            // Xtream: su dirección (…/live/u/p/id.m3u8|.ts) ya responde con video; se comprueba con una petición HTTP directa,
+            // sin resolver tokens (eso es Extraído). Salida por país siempre directa (el token de Xtream se ata a la IP).
+            var quick = await QuickCheckWithRetryAsync(channelName, channelUrl, null, ct).ConfigureAwait(false);
             _healthCache[channelUrl] = (quick, DateTimeOffset.UtcNow);
             return quick;
         }
@@ -203,11 +231,22 @@ public class ChannelHealthCheckService
         }
 
         await Task.Delay(TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
-        return await QuickHttpCheckAsync(channelName, channelUrl, exitCountry, ct).ConfigureAwait(false);
+        result = await QuickHttpCheckAsync(channelName, channelUrl, exitCountry, ct).ConfigureAwait(false);
+
+        // 429/503/509 tras el reintento: el servidor está vivo pero sin cupo de conexiones (típico de cuentas de portal MAC
+        // compartidas). El canal existe; marcarlo caído por saturación lo sacaría del M3U. Se asume vivo con una nota.
+        if (!result.IsAlive && !result.ExitUnavailable && result.HttpStatus is 429 or 503 or 509)
+        {
+            result.BytesDownloaded = MINBYTESFORSUCCESS;
+            result.ErrorMessage = $"Servidor ocupado (HTTP {result.HttpStatus}); se asume vivo";
+            result.HttpStatus = 200;
+        }
+
+        return result;
     }
 
     /// <summary>
-    /// Quick HTTP GET check for direct streams. Alive = URL responds 2xx within timeout.
+    /// Quick HTTP GET check for direct streams. Alive = URL responds 2xx within timeout and the body starts as media (see <see cref="MediaProblem"/>).
     /// </summary>
     private async Task<ChannelHealthStatus> QuickHttpCheckAsync(string channelName, string channelUrl, string? exitCountry, CancellationToken ct)
     {
@@ -232,10 +271,37 @@ public class ChannelHealthCheckService
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
 
             result.HttpStatus = (int)response.StatusCode;
-            result.BytesDownloaded = response.IsSuccessStatusCode ? MINBYTESFORSUCCESS : 0;
             if (!response.IsSuccessStatusCode)
             {
                 result.ErrorMessage = $"HTTP {(int)response.StatusCode}";
+            }
+            else
+            {
+                // Un 200 no basta: hay orígenes (portales MAC, CDNs con el canal apagado) que responden 200 y no mandan video, o mandan
+                // una página. Se lee el comienzo del cuerpo hasta confirmar que es video y se corta en cuanto se confirma: estas cuentas
+                // van lentas (segundos por KB) y leer de más convierte un canal bueno en un timeout.
+                var head = new byte[ProbeBytes];
+                var read = 0;
+                string? problem = "Responde 200 pero no manda datos";
+                using var body = await response.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
+                while (read < head.Length)
+                {
+                    var n = await body.ReadAsync(head.AsMemory(read), cts.Token).ConfigureAwait(false);
+                    if (n == 0)
+                    {
+                        break;
+                    }
+
+                    read += n;
+                    problem = MediaProblem(head.AsSpan(0, read));
+                    if (problem is null)
+                    {
+                        break; // ya se confirmó video/HLS/MP4: no hace falta leer más
+                    }
+                }
+
+                result.BytesDownloaded = problem is null ? MINBYTESFORSUCCESS : read;
+                result.ErrorMessage = problem;
             }
         }
         catch (OperationCanceledException)
@@ -255,6 +321,53 @@ public class ChannelHealthCheckService
         sw.Stop();
         result.DurationMs = (int)sw.ElapsedMilliseconds;
         return result;
+    }
+
+    /// <summary>
+    /// Says why the start of a response is not playable media, or <c>null</c> when it is: MPEG-TS (three packets in a row), an HLS
+    /// playlist with segments or variants, a DASH manifest or an MP4.
+    /// </summary>
+    /// <param name="head">First bytes of the response body.</param>
+    /// <returns>The problem, or <c>null</c> when the content is media.</returns>
+    internal static string? MediaProblem(ReadOnlySpan<byte> head)
+    {
+        if (head.Length == 0)
+        {
+            return "Responde 200 pero no manda datos";
+        }
+
+        for (var i = 0; i < 188 && i + 376 < head.Length; i++)
+        {
+            if (head[i] == 0x47 && head[i + 188] == 0x47 && head[i + 376] == 0x47)
+            {
+                return null;
+            }
+        }
+
+        if (head.Length >= 8 && head[4] == (byte)'f' && head[5] == (byte)'t' && head[6] == (byte)'y' && head[7] == (byte)'p')
+        {
+            return null;
+        }
+
+        var text = System.Text.Encoding.UTF8.GetString(head).TrimStart('﻿', ' ', '\r', '\n', '\t');
+        if (text.StartsWith("#EXTM3U", StringComparison.Ordinal))
+        {
+            return text.Contains("#EXTINF", StringComparison.Ordinal) || text.Contains("#EXT-X-STREAM-INF", StringComparison.Ordinal)
+                ? null
+                : "Lista HLS sin segmentos";
+        }
+
+        if (text.Contains("<MPD", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (head[0] == 0x47)
+        {
+            return $"Responde 200 pero corta el video ({head.Length} bytes)";
+        }
+
+        return text.StartsWith('<') ? "Responde 200 con una página, no con video" : "Responde 200 pero no es video";
     }
 
     /// <summary>
@@ -348,7 +461,7 @@ public class ChannelHealthCheckService
     /// </summary>
     private ChannelHealthStatus? TryAssumeAliveFromActiveSession(string name, string url, int type)
     {
-        if (!ChannelEntry.IsTokenizedType(type))
+        if (!ChannelEntry.IsTokenizedType(type) && !IsXtreamSource(url, type))
         {
             return null;
         }
@@ -372,6 +485,12 @@ public class ChannelHealthCheckService
             StreamType = "session"
         };
     }
+
+    // Xtream por su tipo o, para los importados antes de que existiera el tipo, por su dirección interna (jtv-provider://xc-…).
+    private static bool IsXtreamSource(string url, int type)
+        => ChannelEntry.IsXtreamType(type)
+           || (Providers.ProviderUrl.TryParseChannel(url, out var providerId, out _)
+               && providerId.StartsWith("xc-", StringComparison.Ordinal));
 
     /// <summary>
     /// Checks every enabled source of the given channels and applies the results to each source's

@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 using Jellyfin.Plugin.JellyTV.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 
-if (args.Length >= 2)
+if (args.Length >= 2 && !args[0].StartsWith("--", StringComparison.Ordinal))
 {
     await FfmpegHlsCheck.RunAsync(args[0], args[1]);
     if (args.Contains("--ffmpeg-only")) return;
@@ -15,6 +15,9 @@ await GuideIdentityRegression.RunAsync();
 await ProviderRegression.RunAsync();
 I18nRegression.Run();
 EnrichmentCacheRegression.Run();
+StalkerRegression.Run();
+XtreamRegression.Run();
+if (Array.IndexOf(args, "--stb") is var stb and >= 0 && args.Length > stb + 2) { await StalkerRegression.LiveAsync(args[stb + 1], args[stb + 2], args.Length > stb + 3 ? args[stb + 3] : "mex"); return; }
 if (args.Contains("--live")) { await AutoGuideLiveCheck.RunAsync(); await ProviderRegression.LiveCheckAsync(); }
 
 var relay = new HlsRewriterService(null!, null!, null!, null!, NullLogger<HlsRewriterService>.Instance);

@@ -270,13 +270,28 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         var snapshot = Storage.Store.Load();
         if (snapshot is { HasData: true })
         {
+            // Migración única: en versiones anteriores las cuentas de portal/Xtream vivían en el XML. Si el store aún no las tiene pero el
+            // XML sí (lo cargó la clase base), se conservan las del XML y se guardan en el store; en el siguiente guardado salen del XML.
+            var xmlPortals = Configuration.StalkerPortals ?? new List<StalkerPortal>();
+            var xmlXtream = Configuration.XtreamAccounts ?? new List<XtreamAccount>();
+            var migrated = (snapshot.StalkerPortals.Count == 0 && xmlPortals.Count > 0) || (snapshot.XtreamAccounts.Count == 0 && xmlXtream.Count > 0);
+
             Configuration.Channels = snapshot.Channels;
             Configuration.Proxies = snapshot.Proxies;
             Configuration.EpgSources = snapshot.EpgSources;
-            PluginLog.Info($"[STORAGE] Loaded {snapshot.Channels.Count} channels, {snapshot.Proxies.Count} proxies and {snapshot.EpgSources.Count} EPG sources from {Storage.Description}.");
+            Configuration.StalkerPortals = snapshot.StalkerPortals.Count > 0 ? snapshot.StalkerPortals : xmlPortals;
+            Configuration.XtreamAccounts = snapshot.XtreamAccounts.Count > 0 ? snapshot.XtreamAccounts : xmlXtream;
+            PluginLog.Info($"[STORAGE] Loaded {snapshot.Channels.Count} channels, {snapshot.Proxies.Count} proxies, {snapshot.EpgSources.Count} EPG sources, {Configuration.StalkerPortals.Count} portals and {Configuration.XtreamAccounts.Count} Xtream accounts from {Storage.Description}.");
+
+            if (migrated)
+            {
+                Storage.Save(JellyTvStoreSnapshot.FromConfiguration(Configuration));
+                PluginLog.Info("[STORAGE] Migradas las cuentas de portal/Xtream del XML al almacén.");
+            }
+
             try
             {
-                Storage.WriteJsonBackup(snapshot);
+                Storage.WriteJsonBackup(JellyTvStoreSnapshot.FromConfiguration(Configuration));
             }
             catch (Exception ex)
             {
@@ -291,7 +306,8 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             return;
         }
 
-        if (Configuration.Channels.Count > 0 || Configuration.Proxies.Count > 0 || Configuration.EpgSources.Count > 0)
+        if (Configuration.Channels.Count > 0 || Configuration.Proxies.Count > 0 || Configuration.EpgSources.Count > 0
+            || Configuration.StalkerPortals.Count > 0 || Configuration.XtreamAccounts.Count > 0)
         {
             Storage.Save(JellyTvStoreSnapshot.FromConfiguration(Configuration));
             PluginLog.Info($"[STORAGE] Seeded {Storage.Description} from the plugin configuration.");

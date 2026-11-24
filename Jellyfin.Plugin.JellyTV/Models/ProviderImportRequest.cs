@@ -13,6 +13,12 @@ public class ProviderImportRequest
     /// <summary>Gets or sets the country the new sources exit through (for example US), or empty to use the server's own IP.</summary>
     public string? ExitCountry { get; set; }
 
+    /// <summary>Gets or sets the category the channels were chosen from (providers browsed by category, such as MAC portals).</summary>
+    public string? Category { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether channels that fail the pre-import check are imported anyway (marked down).</summary>
+    public bool IncludeDead { get; set; }
+
     /// <summary>
     /// Gets or sets, by provider channel id, the id of an existing channel the provider's channel is added to as a backup source
     /// (instead of creating a new channel).

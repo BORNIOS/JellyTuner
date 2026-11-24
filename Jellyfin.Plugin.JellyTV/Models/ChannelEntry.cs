@@ -20,6 +20,20 @@ public class ChannelEntry
     /// </summary>
     public const int TokenizedType = 2;
 
+    /// <summary>
+    /// Xtream Codes. Un canal de una cuenta Xtream (<c>/live/usuario/clave/{id}.m3u8</c>; una <c>.ts</c> se normaliza a <c>.m3u8</c>).
+    /// Tiene su propia entrega: proxy HLS que re-pide el playlist para refrescar el token de ventana corta de Xtream. No limpia
+    /// beacons/anuncios (eso es FAST) ni extrae el enlace de HTML/JS (eso es Extraído).
+    /// </summary>
+    public const int XtreamType = 3;
+
+    /// <summary>
+    /// STBEmu. Un canal de un portal Stalker/MAG (dirección interna <c>jtv-provider://stb-…</c>). Tiene su propia entrega: MPEG-TS
+    /// continuo por el relay, pidiendo un <c>create_link</c> nuevo en cada reconexión y con latido (watchdog). No es FAST ni Xtream.
+    /// Solo se crea importando un portal STBEmu; no es un tipo que se elija a mano para una URL suelta.
+    /// </summary>
+    public const int StbEmuType = 4;
+
     /// <summary>Gets or sets unique identifier.</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
 
@@ -139,7 +153,17 @@ public class ChannelEntry
     }
 
     /// <summary>True si el tipo requiere resolver/renovar un token.</summary>
-    /// <param name="type">Tipo de canal (0/1/2).</param>
+    /// <param name="type">Tipo de canal (0/1/2/3).</param>
     /// <returns>true si el tipo es Tokenizado.</returns>
     public static bool IsTokenizedType(int type) => type == TokenizedType;
+
+    /// <summary>True si el tipo es un canal suelto de Xtream Codes.</summary>
+    /// <param name="type">Tipo de canal (0/1/2/3/4).</param>
+    /// <returns>true si el tipo es Xtream.</returns>
+    public static bool IsXtreamType(int type) => type == XtreamType;
+
+    /// <summary>True si el tipo es un canal de un portal STBEmu.</summary>
+    /// <param name="type">Tipo de canal (0/1/2/3/4).</param>
+    /// <returns>true si el tipo es STBEmu.</returns>
+    public static bool IsStbEmuType(int type) => type == StbEmuType;
 }

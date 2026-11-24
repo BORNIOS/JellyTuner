@@ -101,7 +101,9 @@ public sealed class PostgresSchemaStore : IJellyTvStore
             "'Sources', coalesce((SELECT jsonb_agg(jsonb_build_object('id', source_id, 'channelId', channel_id, 'priority', priority, 'label', label, 'url', url, 'type', source_type, 'sessionToken', session_token, 'isEnabled', is_enabled, 'exitCountry', exit_country)) FROM channel_source), '[]'::jsonb), " +
             "'Statuses', coalesce((SELECT jsonb_agg(jsonb_build_object('sourceId', source_id, 'isAlive', is_alive, 'lastError', last_error, 'lastCheckedAt', last_checked_at)) FROM source_status), '[]'::jsonb), " +
             "'Proxies', coalesce((SELECT jsonb_agg(payload) FROM jellytv_proxy), '[]'::jsonb), " +
-            "'EpgSources', coalesce((SELECT jsonb_agg(jsonb_build_object('id', source_id, 'name', name, 'url', url, 'isEnabled', is_enabled, 'lastSyncedAt', synced_at, 'lastSyncSummary', summary, 'lastSyncError', error)) FROM epg_source_state), '[]'::jsonb))::text",
+            "'EpgSources', coalesce((SELECT jsonb_agg(jsonb_build_object('id', source_id, 'name', name, 'url', url, 'isEnabled', is_enabled, 'lastSyncedAt', synced_at, 'lastSyncSummary', summary, 'lastSyncError', error)) FROM epg_source_state), '[]'::jsonb), " +
+            "'StalkerPortals', coalesce((SELECT jsonb_agg(payload) FROM jellytv_stalker_portal), '[]'::jsonb), " +
+            "'XtreamAccounts', coalesce((SELECT jsonb_agg(payload) FROM jellytv_xtream_account), '[]'::jsonb))::text",
             static reader => reader.Read() ? reader.GetString(0) : string.Empty);
 
         return BuildSnapshot(json);
@@ -114,6 +116,8 @@ public sealed class PostgresSchemaStore : IJellyTvStore
         SaveChannels(snapshot.Channels);
         SaveProxies(snapshot.Proxies);
         SaveEpgSourceStates(snapshot.EpgSources);
+        SaveAccounts("jellytv_stalker_portal", snapshot.StalkerPortals.Select(p => (p.Id, (object)p)));
+        SaveAccounts("jellytv_xtream_account", snapshot.XtreamAccounts.Select(a => (a.Id, (object)a)));
     }
 
     /// <inheritdoc/>
@@ -369,7 +373,7 @@ public sealed class PostgresSchemaStore : IJellyTvStore
         }
 
         var payload = JsonSerializer.Deserialize<SnapshotPayload>(json, WebJson);
-        if (payload is null || (payload.Channels.Count == 0 && payload.Proxies.Count == 0 && payload.EpgSources.Count == 0))
+        if (payload is null || (payload.Channels.Count == 0 && payload.Proxies.Count == 0 && payload.EpgSources.Count == 0 && payload.StalkerPortals.Count == 0 && payload.XtreamAccounts.Count == 0))
         {
             return null;
         }
@@ -442,7 +446,9 @@ public sealed class PostgresSchemaStore : IJellyTvStore
         {
             Channels = channels,
             Proxies = payload.Proxies,
-            EpgSources = payload.EpgSources
+            EpgSources = payload.EpgSources,
+            StalkerPortals = payload.StalkerPortals,
+            XtreamAccounts = payload.XtreamAccounts
         };
     }
 
@@ -500,7 +506,11 @@ public sealed class PostgresSchemaStore : IJellyTvStore
             ("jellytv-v02-19", "ALTER TABLE channel ADD COLUMN IF NOT EXISTS identity jsonb"),
             ("jellytv-v02-20", "ALTER TABLE channel ADD COLUMN IF NOT EXISTS country text"),
             ("jellytv-v02-21", "ALTER TABLE channel ADD COLUMN IF NOT EXISTS epg_page_url text"),
-            ("jellytv-v02-22", "ALTER TABLE channel_source ADD COLUMN IF NOT EXISTS exit_country text")
+            ("jellytv-v02-22", "ALTER TABLE channel_source ADD COLUMN IF NOT EXISTS exit_country text"),
+
+            // v2.3 — cuentas de proveedores de catálogo (son datos del proveedor, no de la configuración del plugin).
+            ("jellytv-v02-23", "CREATE TABLE IF NOT EXISTS jellytv_stalker_portal (id text PRIMARY KEY, payload jsonb NOT NULL, updated_at timestamp with time zone NOT NULL DEFAULT now())"),
+            ("jellytv-v02-24", "CREATE TABLE IF NOT EXISTS jellytv_xtream_account (id text PRIMARY KEY, payload jsonb NOT NULL, updated_at timestamp with time zone NOT NULL DEFAULT now())")
         };
 
         var array = Array.CreateInstance(_migrationType, migrations.Length);
@@ -616,6 +626,16 @@ public sealed class PostgresSchemaStore : IJellyTvStore
             Param("rows", rows));
     }
 
+    // Cuenta de proveedor de catálogo (portal MAC / Xtream): una fila id + payload jsonb, igual que los proxies. Las filas que ya no
+    // están en la configuración se borran, para que quitar una cuenta en la UI la quite también de la base.
+    private void SaveAccounts(string table, IEnumerable<(string Id, object Account)> accounts)
+    {
+        var rows = JsonSerializer.Serialize(accounts.Select(a => new { id = a.Id, payload = ReadJson(JsonSerializer.Serialize(a.Account)) }));
+        Execute(
+            "WITH input AS (SELECT id, payload FROM jsonb_to_recordset(CAST(@rows AS jsonb)) AS x(id text, payload jsonb)), upsert AS (INSERT INTO " + table + " (id, payload, updated_at) SELECT id, payload, now() FROM input ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = now() RETURNING id) DELETE FROM " + table + " WHERE id NOT IN (SELECT id FROM input)",
+            Param("rows", rows));
+    }
+
     private void SaveEpgSourceStates(IReadOnlyList<EpgSource> sources)
     {
         var rows = JsonSerializer.Serialize(sources.Select((source, index) => new
@@ -691,6 +711,10 @@ public sealed class PostgresSchemaStore : IJellyTvStore
         public List<ProxyEntry> Proxies { get; set; } = new();
 
         public List<EpgSource> EpgSources { get; set; } = new();
+
+        public List<StalkerPortal> StalkerPortals { get; set; } = new();
+
+        public List<XtreamAccount> XtreamAccounts { get; set; } = new();
     }
 
     private sealed class ChannelRow

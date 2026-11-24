@@ -140,8 +140,9 @@ public class SessionManagerService : BackgroundService
         // El id deriva de la URL: tras un reinicio o una evicción los clientes siguen usando su id y el relay lo puede recrear.
         var session = new StreamSession { SessionId = StableId(upstreamUrl), UpstreamUrl = upstreamUrl, ChannelType = channelType, ExitCountry = exitCountry };
 
-        // Lo decide el checkbox de la fuente (token de sesión = dura horas; sin marcar = token efímero).
-        session.SessionToken = sessionToken;
+        // Todo canal Extraído se maneja como token de sesión: el enlace se re-extrae al caducar.
+        // No hay Extraídos efímeros, así que el tipo implica token de sesión (vale para datos ya guardados).
+        session.SessionToken = sessionToken || ChannelEntry.IsTokenizedType(channelType);
 
         try
         {
@@ -265,6 +266,14 @@ public class SessionManagerService : BackgroundService
 
         return null;
     }
+
+    /// <summary>
+    /// Looks up a session without counting it as viewer activity: the background poller rewrites playlists too, and a
+    /// lookup that refreshed <see cref="StreamSession.LastAccessedAt"/> would keep a channel nobody watches alive forever.
+    /// </summary>
+    /// <param name="sessionId">Session id.</param>
+    /// <returns>The session, or null.</returns>
+    public StreamSession? PeekSessionById(string sessionId) => _sessionsById.GetValueOrDefault(sessionId);
 
     /// <summary>
     /// Forces an immediate token renewal for the given session.

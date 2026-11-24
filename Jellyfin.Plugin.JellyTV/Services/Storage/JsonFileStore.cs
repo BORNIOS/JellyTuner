@@ -17,6 +17,8 @@ public sealed class JsonFileStore : IJellyTvStore
     private const string ChannelsFileName = "channels.json";
     private const string ProxiesFileName = "proxies.json";
     private const string EpgSourcesFileName = "epg-sources.json";
+    private const string StalkerPortalsFileName = "stalker-portals.json";
+    private const string XtreamAccountsFileName = "xtream-accounts.json";
     private const string HealthFileName = "health.json";
     private const string ActiveSourcesFileName = "active-sources.json";
     private const string EpgChannelsFileName = "epg-channels.json";
@@ -89,7 +91,9 @@ public sealed class JsonFileStore : IJellyTvStore
                 var channels = Read<List<ChannelEntry>>(ChannelsFileName);
                 var proxies = Read<List<ProxyEntry>>(ProxiesFileName);
                 var epgSources = Read<List<EpgSource>>(EpgSourcesFileName);
-                if (channels is null && proxies is null && epgSources is null)
+                var portals = Read<List<StalkerPortal>>(StalkerPortalsFileName);
+                var xtream = Read<List<XtreamAccount>>(XtreamAccountsFileName);
+                if (channels is null && proxies is null && epgSources is null && portals is null && xtream is null)
                 {
                     // Formato anterior de un solo archivo; se migra a los archivos por entidad al guardar.
                     return Read<JellyTvStoreSnapshot>(LegacyFileName);
@@ -99,7 +103,9 @@ public sealed class JsonFileStore : IJellyTvStore
                 {
                     Channels = channels ?? new List<ChannelEntry>(),
                     Proxies = proxies ?? new List<ProxyEntry>(),
-                    EpgSources = epgSources ?? new List<EpgSource>()
+                    EpgSources = epgSources ?? new List<EpgSource>(),
+                    StalkerPortals = portals ?? new List<StalkerPortal>(),
+                    XtreamAccounts = xtream ?? new List<XtreamAccount>()
                 };
             }
             catch (Exception ex)
@@ -118,6 +124,8 @@ public sealed class JsonFileStore : IJellyTvStore
             Write(ChannelsFileName, snapshot.Channels);
             Write(ProxiesFileName, snapshot.Proxies);
             Write(EpgSourcesFileName, snapshot.EpgSources);
+            Write(StalkerPortalsFileName, snapshot.StalkerPortals);
+            Write(XtreamAccountsFileName, snapshot.XtreamAccounts);
         }
     }
 

@@ -39,6 +39,20 @@ public static class DeliveryPolicy
             return true;
         }
 
+        // Xtream: ventanas de token cortas (el .ts redirige a una URL con token que muere en segundos). Siempre relay:
+        // el servidor baja y retransmite por HLS, re-pidiendo el playlist para refrescar el token, con una sola conexión.
+        if (ChannelEntry.IsXtreamType(source.Type))
+        {
+            return true;
+        }
+
+        // STBEmu: MPEG-TS continuo de un portal Stalker, con enlace nuevo por reconexión. Siempre relay (el servidor es quien
+        // mantiene la sesión del portal y retransmite; una sola conexión al portal sin importar cuántos lo vean).
+        if (ChannelEntry.IsStbEmuType(source.Type))
+        {
+            return true;
+        }
+
         // Ventana DVR desmesurada (horas de segmentos): el relay la recorta a ~60 s de vivo y el cliente arranca de inmediato.
         if (PlaylistWindows.IsLong(source.Url))
         {

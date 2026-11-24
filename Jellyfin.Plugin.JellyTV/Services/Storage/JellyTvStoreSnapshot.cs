@@ -21,8 +21,14 @@ public sealed class JellyTvStoreSnapshot
     /// <summary>Gets or sets the configured EPG sources.</summary>
     public List<EpgSource> EpgSources { get; set; } = new();
 
+    /// <summary>Gets or sets the stored MAC portal accounts (STBEmu/Stalker).</summary>
+    public List<StalkerPortal> StalkerPortals { get; set; } = new();
+
+    /// <summary>Gets or sets the stored Xtream Codes accounts.</summary>
+    public List<XtreamAccount> XtreamAccounts { get; set; } = new();
+
     /// <summary>Gets a value indicating whether the snapshot contains any entity.</summary>
-    public bool HasData => Channels.Count > 0 || Proxies.Count > 0 || EpgSources.Count > 0;
+    public bool HasData => Channels.Count > 0 || Proxies.Count > 0 || EpgSources.Count > 0 || StalkerPortals.Count > 0 || XtreamAccounts.Count > 0;
 
     /// <summary>
     /// Builds a snapshot from the current plugin configuration.
@@ -34,6 +40,8 @@ public sealed class JellyTvStoreSnapshot
         {
             Channels = configuration.Channels ?? new List<ChannelEntry>(),
             Proxies = configuration.Proxies ?? new List<ProxyEntry>(),
-            EpgSources = configuration.EpgSources ?? new List<EpgSource>()
+            EpgSources = configuration.EpgSources ?? new List<EpgSource>(),
+            StalkerPortals = configuration.StalkerPortals ?? new List<StalkerPortal>(),
+            XtreamAccounts = configuration.XtreamAccounts ?? new List<XtreamAccount>()
         };
 }
