@@ -3,40 +3,28 @@
 # Used by the Jellyfin Plugin Repository system.
 # See: https://jellyfin.org/docs/general/server/plugins/
 
-name: "JellyTV"
-guid: "f8a3c1d7-9b2e-4a5f-8c6d-3e1b7f4a2d9c"
+name: "JellyTuner"
+guid: "30860c8b-4b3c-4103-8973-09466237c8f0"
 description: >
-  Jellyfin Live TV plugin that exposes individual IPTV channels (Directo, FAST
-  and Tokenizado) with automatic token renewal, backup sources, an automatic EPG
-  guide, no transcoding and no M3U tuner.
+  Jellyfin Live TV plugin that exposes individual IPTV channels (Direct, FAST,
+  Extracted, Xtream Codes and STBEmu) with automatic token renewal, backup sources,
+  an automatic EPG guide, no transcoding and no M3U tuner. Successor of JellyTV.
 
 overview: >
-  "JellyTV expone tus canales IPTV como un proveedor nativo de Live TV. Los canales
-  Directo se entregan tal cual; los FAST y Tokenizados pasan por un relay que
-  reescribe el HLS y mantiene el token fresco (por sesión o efímero). Cada canal
-  puede tener fuentes de respaldo, y la guía EPG se completa sola a partir de
-  iptv-org. Sin transcodificación."
+  "JellyTuner expone tus canales IPTV como un proveedor nativo de Live TV. Los canales
+  Directo se entregan tal cual; los FAST, Extraídos, Xtream Codes y STBEmu pasan por un
+  relay que reescribe el flujo y mantiene vigente el token de cada proveedor. Cada canal
+  puede tener fuentes de respaldo, y la guía EPG se completa sola a partir de iptv-org.
+  Sin transcodificación. Sucesor de JellyTV."
 
 category: "LiveTV"
 owner: ".:BORNIOS:."
-imageUrl: "https://raw.githubusercontent.com/BORNIOS/JellyTV/main/Jellyfin.Plugin.JellyTV/Resources/logo.png"
+imageUrl: "https://raw.githubusercontent.com/BORNIOS/JellyTuner/main/Jellyfin.Plugin.JellyTuner/Resources/logo.png"
 
 versions:
-  - version: "1.0.0.0"
-    changelog: "Primera versión estable. Live TV nativo con canales Directo, FAST y Tokenizado; fuentes de respaldo por canal con salud individual; renovación automática de tokens (de sesión y efímeros); playlist M3U y guía XMLTV para clientes externos; identidad de canal con iptv-org y guía EPG automática; enriquecimiento TMDB opcional; panel de administración con búsqueda y orden; almacenamiento en PostgreSQL o JSON. Requiere Jellyfin 12.1 o superior."
+  - version: "2.0.0.0"
+    changelog: "ES: JellyTV pasa a llamarse JellyTuner (ya existía una app llamada JellyTV). Es un plugin nuevo para Jellyfin: desinstala JellyTV e importa tus datos desde la configuración (Importar desde JellyTV). Novedades: cuentas Xtream Codes y STBEmu en el Catálogo con importación por categoría; tipos de canal propios (Directo, FAST, Extraído, Xtream Codes, STBEmu); encender o apagar un canal se refleja al instante en Live TV, sin esperar el Refresh Guide. EN: JellyTV is now JellyTuner (an app called JellyTV already existed). It is a new plugin for Jellyfin: uninstall JellyTV and import your data from the settings page (Import from JellyTV). New: Xtream Codes and STBEmu accounts in the Catalog with per-category import; dedicated channel types (Direct, FAST, Extracted, Xtream Codes, STBEmu); turning a channel on or off shows up in Live TV instantly, without waiting for Refresh Guide."
     targetAbi: "12.1.0.0"
     sourceUrl: ""
     checksum: ""
-    timestamp: "2026-11-11T00:00:00Z"
-  - version: "1.1.0.0"
-    changelog: "Catálogo de proveedores FAST: importa canales de Pluto TV, Plex, Tubi y Runtime directo de su API, con logo, categoría (Movies, Series, Kids, News, Sports, Music, General) y guía; si ya tienes el canal, se añade como fuente de respaldo en vez de duplicarse; salida por proxy de otro país para los catálogos con geobloqueo. Salud de canales: los canales del catálogo se comprueban resolviendo su URL, los apagados también se revisan y un canal apagado que está vivo se enciende solo; un canal sin resultado ya no se marca como muerto. Guías locales como candidatos de identidad y resumen con barras de progreso. Panel en español e inglés según el idioma del usuario. Correcciones: ventana DVR desmesurada y continuidad del relay FAST. Requiere Jellyfin 12.1 o superior."
-    targetAbi: "12.1.0.0"
-    sourceUrl: ""
-    checksum: ""
-    timestamp: "2026-11-12T00:00:00Z"
-  - version: "1.1.1.0"
-    changelog: "ES: Corrección: la comprobación individual de un canal del catálogo ya no lo marca como caído (resuelve su dirección como al reproducirlo). Los canales del catálogo conservan el id y la guía de su proveedor: iptv-org solo aporta país, nombre y sitio web. Un tvg-id guardado como dirección interna se repara solo. Al importar canales del catálogo, incluso como respaldo, se asegura la guía del proveedor y se sincroniza al terminar. EN: Fix: the individual check of a catalog channel no longer marks it as down (it resolves its address the way playback does). Catalog channels keep their provider id and guide: iptv-org only supplies country, name and website. A tvg-id saved as an internal address is repaired automatically. Importing catalog channels, even as a backup, makes sure the provider guide is present and syncs it when done."
-    targetAbi: "12.1.0.0"
-    sourceUrl: ""
-    checksum: ""
-    timestamp: "2026-11-13T00:00:00Z"
+    timestamp: "2026-11-24T00:00:00Z"

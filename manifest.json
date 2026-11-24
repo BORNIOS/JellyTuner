@@ -1,5 +1,15 @@
 [
   {
+    "guid": "30860c8b-4b3c-4103-8973-09466237c8f0",
+    "name": "JellyTuner",
+    "description": "Jellyfin Live TV plugin that exposes individual IPTV channels (Direct, FAST, Extracted, Xtream Codes and STBEmu) with automatic token renewal, backup sources, an automatic EPG guide, no transcoding and no M3U tuner. Successor of JellyTV.",
+    "overview": "JellyTuner expone tus canales IPTV como un proveedor nativo de Live TV, con renovación automática de tokens, fuentes de respaldo y guía EPG automática. Sucesor de JellyTV.",
+    "owner": ".:BORNIOS:.",
+    "category": "LiveTV",
+    "imageUrl": "https://raw.githubusercontent.com/BORNIOS/JellyTuner/main/Jellyfin.Plugin.JellyTuner/Resources/logo.png",
+    "versions": []
+  },
+  {
     "guid": "f8a3c1d7-9b2e-4a5f-8c6d-3e1b7f4a2d9c",
     "name": "JellyTV",
     "description": "Jellyfin Live TV plugin that manages individual IPTV channels (direct, FAST and tokenized) with automatic token renewal, backup sources, a FAST provider catalog (Pluto TV, Plex, Tubi, Runtime) and an automatic EPG guide, without requiring an external M3U tuner.",

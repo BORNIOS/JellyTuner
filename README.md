@@ -6,7 +6,7 @@
 
 <br>
 
-<img src="Jellyfin.Plugin.JellyTV/Resources/logo.png" alt="JellyTV" width="640">
+<img src="Jellyfin.Plugin.JellyTuner/Resources/logo.png" alt="JellyTuner" width="640">
 
 **Plugin para Jellyfin** que convierte tus canales IPTV en un **proveedor nativo de Live TV**:
 Directo, FAST y Tokenizado, con renovación automática de tokens, fuentes de respaldo y guía EPG automática,
@@ -14,19 +14,19 @@ Directo, FAST y Tokenizado, con renovación automática de tokens, fuentes de re
 
 <br>
 
-[![Last Commit](https://img.shields.io/github/last-commit/BORNIOS/JellyTV?style=flat-square&color=00A4DC&label=último%20commit)](https://github.com/BORNIOS/JellyTV/commits/main)
-[![CI Build](https://img.shields.io/github/actions/workflow/status/BORNIOS/JellyTV/build.yaml?style=flat-square&color=00A4DC&label=CI)](https://github.com/BORNIOS/JellyTV/actions/workflows/build.yaml)
+[![Last Commit](https://img.shields.io/github/last-commit/BORNIOS/JellyTuner?style=flat-square&color=00A4DC&label=último%20commit)](https://github.com/BORNIOS/JellyTuner/commits/main)
+[![CI Build](https://img.shields.io/github/actions/workflow/status/BORNIOS/JellyTuner/build.yaml?style=flat-square&color=00A4DC&label=CI)](https://github.com/BORNIOS/JellyTuner/actions/workflows/build.yaml)
 [![Jellyfin](https://img.shields.io/badge/Jellyfin-12.1%2B-00A4DC?style=flat-square&logo=jellyfin&logoColor=white)](https://jellyfin.org)
-[![Downloads](https://img.shields.io/github/downloads/BORNIOS/JellyTV/total?style=flat-square&color=00A4DC&label=descargas)](https://github.com/BORNIOS/JellyTV/releases)
-[![License](https://img.shields.io/github/license/BORNIOS/JellyTV?style=flat-square&color=555)](LICENSE)
+[![Downloads](https://img.shields.io/github/downloads/BORNIOS/JellyTuner/total?style=flat-square&color=00A4DC&label=descargas)](https://github.com/BORNIOS/JellyTuner/releases)
+[![License](https://img.shields.io/github/license/BORNIOS/JellyTuner?style=flat-square&color=555)](LICENSE)
 
 </div>
 
 ---
 
-## 🧭 ¿Qué es JellyTV?
+## 🧭 ¿Qué es JellyTuner?
 
-Si contratas servicios de TV por internet (IPTV), cada canal es una dirección web, y esas direcciones suelen ser incómodas: algunas cambian cada pocos minutos, otras esconden el video detrás de una página web y otras llevan un código temporal (token) que caduca. **JellyTV hace de intermediario**: Jellyfin le pide el canal, el plugin lo busca, lo mantiene vivo y se lo entrega. Los canales aparecen en la sección **Canales** de Jellyfin como cualquier canal de TV, en web, móvil, Android TV, etc.
+Si contratas servicios de TV por internet (IPTV), cada canal es una dirección web, y esas direcciones suelen ser incómodas: algunas cambian cada pocos minutos, otras esconden el video detrás de una página web y otras llevan un código temporal (token) que caduca. **JellyTuner hace de intermediario**: Jellyfin le pide el canal, el plugin lo busca, lo mantiene vivo y se lo entrega. Los canales aparecen en la sección **Canales** de Jellyfin como cualquier canal de TV, en web, móvil, Android TV, etc.
 
 ---
 
@@ -34,8 +34,8 @@ Si contratas servicios de TV por internet (IPTV), cada canal es una dirección w
 
 - 📡 **Proveedor nativo de Live TV** — tus canales aparecen directamente en *Canales* de todos tus clientes. **No necesitas un tuner M3U externo**.
 - 🔀 **Tres tipos de canal**: **Directo**, **FAST** y **Tokenizado**, gestionados uno a uno desde la configuración.
-- 🔑 **Tokens automáticos** — si tu proveedor rota la URL o usa páginas con token (redirecciones, iframes o un `.m3u8` embebido en el HTML), JellyTV lo encuentra y **mantiene el token fresco** (renovación reactiva ante 401/403 y, en tokens efímeros, anticipada). Cualquier `.m3u8` con token encontrado en la página se toma como la transmisión oficial.
-- ⏱️ **Modo «token de sesión»** — para proveedores que emiten un token válido **toda la sesión**: JellyTV lo resuelve una vez y lo comparte entre todos los clientes, sin renovaciones innecesarias.
+- 🔑 **Tokens automáticos** — si tu proveedor rota la URL o usa páginas con token (redirecciones, iframes o un `.m3u8` embebido en el HTML), JellyTuner lo encuentra y **mantiene el token fresco** (renovación reactiva ante 401/403 y, en tokens efímeros, anticipada). Cualquier `.m3u8` con token encontrado en la página se toma como la transmisión oficial.
+- ⏱️ **Modo «token de sesión»** — para proveedores que emiten un token válido **toda la sesión**: JellyTuner lo resuelve una vez y lo comparte entre todos los clientes, sin renovaciones innecesarias.
 - 🛡️ **Varias fuentes por canal (respaldos)** — cada canal puede tener varias fuentes; el plugin comprueba cuáles están vivas, **conmuta solo a la siguiente viva** y te muestra la salud de **cada fuente** por separado.
 - ⚡ **Sin transcodificar** — el relay reescribe el HLS y entrega los segmentos desde memoria; el video no se guarda en disco ni se re-codifica.
 - 📺 **Guía EPG automática** — identifica tus canales en iptv-org y busca solos su guía; además admite tus propias fuentes XMLTV y páginas de guía por canal.
@@ -58,7 +58,7 @@ Si contratas servicios de TV por internet (IPTV), cada canal es una dirección w
 | **TMDB** *(opcional)* | Clave de API gratuita en [themoviedb.org](https://www.themoviedb.org/settings/api) para enriquecer la guía |
 | **Fuentes EPG** *(opcional)* | URLs XMLTV propias, además de la guía automática |
 
-> ✅ JellyTV funciona **solo** como proveedor de Live TV. La guía automática, TMDB y las fuentes EPG propias son opcionales.
+> ✅ JellyTuner funciona **solo** como proveedor de Live TV. La guía automática, TMDB y las fuentes EPG propias son opcionales.
 
 ### Límites conocidos
 
@@ -76,18 +76,18 @@ Si contratas servicios de TV por internet (IPTV), cada canal es una dirección w
 2. Pulsa **Añadir repositorio** y usa la URL del **manifest**:
 
    ```
-   https://raw.githubusercontent.com/BORNIOS/JellyTV/main/manifest.json
+   https://raw.githubusercontent.com/BORNIOS/JellyTuner/main/manifest.json
    ```
-3. Guarda y ve a **Catálogo**, busca **JellyTV** e **Instala**.
-4. Reinicia Jellyfin si lo solicita y añade tus canales en **Panel → Plugins → JellyTV**.
+3. Guarda y ve a **Catálogo**, busca **JellyTuner** e **Instala**.
+4. Reinicia Jellyfin si lo solicita y añade tus canales en **Panel → Plugins → JellyTuner**.
 
 ### Opción B — Manual
 
-1. Descarga la última versión desde [**Releases**](https://github.com/BORNIOS/JellyTV/releases).
-2. Crea una carpeta `JellyTV` dentro del directorio de plugins de tu instalación y extrae ahí el ZIP
-   (contiene solo `Jellyfin.Plugin.JellyTV.dll`).
+1. Descarga la última versión desde [**Releases**](https://github.com/BORNIOS/JellyTuner/releases).
+2. Crea una carpeta `JellyTuner` dentro del directorio de plugins de tu instalación y extrae ahí el ZIP
+   (contiene solo `Jellyfin.Plugin.JellyTuner.dll`).
 3. Reinicia Jellyfin.
-4. Ve a **Panel → Plugins → JellyTV** y añade tus canales.
+4. Ve a **Panel → Plugins → JellyTuner** y añade tus canales.
 
 > 💡 Ubicaciones comunes del directorio de plugins:
 > - **Linux / Docker:** `/config/plugins/`
@@ -97,7 +97,7 @@ Si contratas servicios de TV por internet (IPTV), cada canal es una dirección w
 
 ## 🛠️ Configuración
 
-Desde **Panel → Plugins → JellyTV** gestionas todo con pestañas:
+Desde **Panel → Plugins → JellyTuner** gestionas todo con pestañas:
 
 | Pestaña | Qué hay |
 |---|---|
@@ -146,18 +146,18 @@ Ejemplo: `https://gateway.example/online.php?stream=canal` devuelve HTML con un 
 - **Token efímero:** **un solo consumidor por canal**: un proceso en segundo plano renueva el token y descarga cada segmento una vez; los clientes leen de memoria. Con 1 o con 1000 espectadores, el proveedor ve las mismas peticiones.
 - El relay **recorta** playlists con ventanas DVR enormes (p. ej. 10 800 segmentos) a ~60 s de vivo, así que Jellyfin recibe una lista pequeña y normal.
 - El relay **no usa ffmpeg** (solo el health check lo emplea para comprobar que un canal reproduce).
-- Jellyfin marca como entrelazado el vídeo de cualquier servicio Live TV de plugin; JellyTV corrige la respuesta de PlaybackInfo para ofrecer Direct Play cuando el perfil del cliente acepta HLS/h264/aac.
+- Jellyfin marca como entrelazado el vídeo de cualquier servicio Live TV de plugin; JellyTuner corrige la respuesta de PlaybackInfo para ofrecer Direct Play cuando el perfil del cliente acepta HLS/h264/aac.
 
 ### Playlist para clientes externos (IPTV Smarters, IPVIO, VLC…)
 
-Además del servicio nativo, JellyTV expone una playlist M3U y una guía XMLTV para apps que no son Jellyfin:
+Además del servicio nativo, JellyTuner expone una playlist M3U y una guía XMLTV para apps que no son Jellyfin:
 
 | Recurso | URL |
 |---|---|
-| Playlist | `https://tu-servidor/JellyTV/m3u?key=<RelayKey>` (alias `tuner.m3u`) |
-| Guía | `https://tu-servidor/JellyTV/epg.xml` |
+| Playlist | `https://tu-servidor/JellyTuner/m3u?key=<RelayKey>` (alias `tuner.m3u`) |
+| Guía | `https://tu-servidor/JellyTuner/epg.xml` |
 
-- **Siempre por el relay**: todos los canales (Directo, FAST y Tokenizado) salen como `/JellyTV/stream.m3u8?…&relay=1`; la playlist **nunca** contiene la URL del proveedor. Así el cliente no necesita resolver tokens ni conocer el origen, y la extensión `.m3u8` permite que ExoPlayer y similares detecten HLS.
+- **Siempre por el relay**: todos los canales (Directo, FAST y Tokenizado) salen como `/JellyTuner/stream.m3u8?…&relay=1`; la playlist **nunca** contiene la URL del proveedor. Así el cliente no necesita resolver tokens ni conocer el origen, y la extensión `.m3u8` permite que ExoPlayer y similares detecten HLS.
 - **Tolerante a listas viejas**: si un cliente guardó una playlist antigua, el relay sirve la fuente activa actual del canal.
 - **Sin caché**: la respuesta lleva `Cache-Control: no-store`, pero muchas apps guardan la lista localmente; configura su refresco (al iniciar / cada X horas) o vuelve a cargarla tras cambiar canales.
 - **Copiar las URLs**: en *Resumen → Acceso rápido* hay un botón **Copiar** para la playlist y otro para la guía. Usan la *URL pública de streaming* de Ajustes si está definida; si no, la dirección con la que abriste Jellyfin.
@@ -165,9 +165,9 @@ Además del servicio nativo, JellyTV expone una playlist M3U y una guía XMLTV p
 
 ### Live TV: servicio nativo o tuner M3U
 
-- **Automático (recomendado)**: Jellyfin toma canales y guía directamente del servicio nativo del plugin. Si ya registraste un tuner M3U apuntando a `/JellyTV/tuner.m3u`, se migra para no duplicar canales.
-- **Servicio nativo JellyTV**: fuerza el servicio nativo (sin playlist).
-- **Solo tuner M3U** *(heredado)*: registras `/JellyTV/tuner.m3u` como M3U Tuner y `epg.xml` como XMLTV. El tuner M3U estándar de Jellyfin 12 no hace Direct Play de manifiestos `.m3u8`, así que Jellyfin los transcodifica; por eso no se recomienda.
+- **Automático (recomendado)**: Jellyfin toma canales y guía directamente del servicio nativo del plugin. Si ya registraste un tuner M3U apuntando a `/JellyTuner/tuner.m3u`, se migra para no duplicar canales.
+- **Servicio nativo JellyTuner**: fuerza el servicio nativo (sin playlist).
+- **Solo tuner M3U** *(heredado)*: registras `/JellyTuner/tuner.m3u` como M3U Tuner y `epg.xml` como XMLTV. El tuner M3U estándar de Jellyfin 12 no hace Direct Play de manifiestos `.m3u8`, así que Jellyfin los transcodifica; por eso no se recomienda.
 
 El modo se elige en **Ajustes → Cómo llegan los canales a Live TV**.
 
@@ -202,15 +202,15 @@ Cada canal puede identificarse en la [base de datos pública de iptv-org](https:
 - **Buscar identidad** (en la ficha del canal) propone candidatos. Si el `tvg-id` del canal coincide con un id de la base (p. ej. `ESPN.us`), esa coincidencia gana.
 - **Tus guías locales también cuentan como candidatos.** Pluto, Samsung, Plex o Tubi no usan `tvg-id` sino su propio id de canal: al sincronizar la guía, el plugin guarda la lista de canales de cada fuente que añadiste a mano, y *Buscar identidad* los ofrece junto con su logo («guía Plex»). Al elegir uno, su id pasa al `tvg-id` del canal. Nada se aplica solo.
 - **Completar identidad y logos** (pestaña Canales) lo hace en lote y solo aplica coincidencias exactas; si el nombre existe en varios países (p. ej. `ESPN` en US, BR, AU) y el canal no tiene país, **no adivina** y lo deja sin tocar. Lo que confirmas a mano no se sobrescribe.
-- Los datos de iptv-org son tres archivos JSON públicos (`channels.json`, `logos.json` y `guides.json`, unos 5 MB de descarga comprimida, ≈40 MB descomprimidos) que solo describen a los canales; **no traen programación** (esa viene de la guía, más abajo). El plugin guarda una copia reducida como caché en la **carpeta de caché de Jellyfin** (`<caché>/JellyTV/iptvorg.json`) durante 7 días, así que no se vuelven a descargar en cada uso. Es desechable (si se borra, se vuelve a bajar sola) e independiente del almacenamiento (PostgreSQL o JSON). No hacen falta claves.
+- Los datos de iptv-org son tres archivos JSON públicos (`channels.json`, `logos.json` y `guides.json`, unos 5 MB de descarga comprimida, ≈40 MB descomprimidos) que solo describen a los canales; **no traen programación** (esa viene de la guía, más abajo). El plugin guarda una copia reducida como caché en la **carpeta de caché de Jellyfin** (`<caché>/JellyTuner/iptvorg.json`) durante 7 días, así que no se vuelven a descargar en cada uso. Es desechable (si se borra, se vuelve a bajar sola) e independiente del almacenamiento (PostgreSQL o JSON). No hacen falta claves.
 
-> Los logos son marcas de sus emisores: JellyTV solo guarda el **enlace**, nunca lo copia ni lo redistribuye.
+> Los logos son marcas de sus emisores: JellyTuner solo guarda el **enlace**, nunca lo copia ni lo redistribuye.
 
 ---
 
 ## 🗓️ Guía EPG
 
-La guía que sirve el plugin (`/JellyTV/epg.xml`, y la que ve Jellyfin) se arma en cada sincronización a partir de varias fuentes. Todas son opcionales y se combinan: por canal, el plugin elige la fuente que mejor lo cubre y usa las demás para rellenar huecos.
+La guía que sirve el plugin (`/JellyTuner/epg.xml`, y la que ve Jellyfin) se arma en cada sincronización a partir de varias fuentes. Todas son opcionales y se combinan: por canal, el plugin elige la fuente que mejor lo cubre y usa las demás para rellenar huecos.
 
 ### Guía automática (por defecto)
 
@@ -245,7 +245,7 @@ Los canales, proxies y fuentes EPG se guardan en un backend seleccionable desde 
 | Backend | Cuándo usarlo |
 |---|---|
 | **Automático** (por defecto) | Usa PostgreSQL si el plugin [**PostgreSQL Database Provider**](https://github.com/BORNIOS/Jellyfin-Database-Providers-Postgres) está instalado; si no, archivos JSON |
-| **PostgreSQL** | Fuerza el esquema privado `jellytv_<guid>` del [PG Provider](https://github.com/BORNIOS/Jellyfin-Database-Providers-Postgres) (nunca toca `public`); si no está disponible, cae a JSON |
+| **PostgreSQL** | Fuerza el esquema privado `jellytuner_<guid>` del [PG Provider](https://github.com/BORNIOS/Jellyfin-Database-Providers-Postgres) (nunca toca `public`); si no está disponible, cae a JSON |
 | **Archivos JSON** | Fuerza `channels.json`, `proxies.json` y `epg-sources.json` en la carpeta de datos; no requiere instalar nada más |
 
 La carpeta JSON se puede cambiar con **Carpeta de archivos JSON** (solo rutas absolutas; una relativa se ignora). Con **Escribir copia JSON aunque PostgreSQL esté activo** el plugin mantiene además una copia legible de los mismos datos, útil para migrar o volver a archivos sin depender del [PG Provider](https://github.com/BORNIOS/Jellyfin-Database-Providers-Postgres).
@@ -260,18 +260,18 @@ El modelo completo —tablas, relaciones canal↔respaldos, índices, flujo de f
 
 | Endpoint | Descripción |
 |---|---|
-| `GET /JellyTV/m3u` (`tuner.m3u`) | Playlist M3U para clientes externos, todo por relay (`?key=`) |
-| `GET /JellyTV/epg.xml` | Guía XMLTV |
-| `GET /JellyTV/stream.m3u8?url=…` | Abre un canal por el relay (la extensión `.m3u8` ayuda a los players) |
-| `GET /JellyTV/stream?url=…` | Igual, sin extensión |
-| `GET /JellyTV/segment?sid=…&url=…` | Proxy de segmentos |
-| `GET /JellyTV/channels` | Estado de salud de los canales *(admin)* |
-| `POST /JellyTV/health-check` | Health check manual en segundo plano *(admin)* |
-| `GET /JellyTV/providers`, `/providers/{id}/channels` | Proveedores del catálogo y sus canales *(admin)* |
-| `POST /JellyTV/providers/{id}/import` | Importa canales del catálogo; los repetidos entran como respaldo *(admin)* |
-| `POST /JellyTV/refresh-guide` | Re-sincroniza la guía EPG *(admin)* |
-| `GET /JellyTV/sessions`, `/log`, `/metrics` | Diagnóstico *(admin)* |
-| `GET /JellyTV/storage` | Backend de almacenamiento activo *(admin)* |
+| `GET /JellyTuner/m3u` (`tuner.m3u`) | Playlist M3U para clientes externos, todo por relay (`?key=`) |
+| `GET /JellyTuner/epg.xml` | Guía XMLTV |
+| `GET /JellyTuner/stream.m3u8?url=…` | Abre un canal por el relay (la extensión `.m3u8` ayuda a los players) |
+| `GET /JellyTuner/stream?url=…` | Igual, sin extensión |
+| `GET /JellyTuner/segment?sid=…&url=…` | Proxy de segmentos |
+| `GET /JellyTuner/channels` | Estado de salud de los canales *(admin)* |
+| `POST /JellyTuner/health-check` | Health check manual en segundo plano *(admin)* |
+| `GET /JellyTuner/providers`, `/providers/{id}/channels` | Proveedores del catálogo y sus canales *(admin)* |
+| `POST /JellyTuner/providers/{id}/import` | Importa canales del catálogo; los repetidos entran como respaldo *(admin)* |
+| `POST /JellyTuner/refresh-guide` | Re-sincroniza la guía EPG *(admin)* |
+| `GET /JellyTuner/sessions`, `/log`, `/metrics` | Diagnóstico *(admin)* |
+| `GET /JellyTuner/storage` | Backend de almacenamiento activo *(admin)* |
 
 ---
 
@@ -280,8 +280,8 @@ El modelo completo —tablas, relaciones canal↔respaldos, índices, flujo de f
 <details>
 <summary><b>¿Necesito un tuner M3U externo o configurar una lista aparte?</b></summary>
 
-No. JellyTV registra un **proveedor nativo de Live TV**; tus canales aparecen directamente en
-*Canales*. Para apps que no son Jellyfin usa la playlist de `/JellyTV/m3u` (ver *Playlist para clientes externos*).
+No. JellyTuner registra un **proveedor nativo de Live TV**; tus canales aparecen directamente en
+*Canales*. Para apps que no son Jellyfin usa la playlist de `/JellyTuner/m3u` (ver *Playlist para clientes externos*).
 </details>
 
 <details>
@@ -295,7 +295,7 @@ cliente no acepta el formato; revisa el motivo en el panel de reproducción de J
 <details>
 <summary><b>Mi proveedor cambia el token cada pocos minutos, ¿se corta el canal?</b></summary>
 
-JellyTV renueva el token de forma **anticipada** (antes de que expire) y **reactiva** (si un
+JellyTuner renueva el token de forma **anticipada** (antes de que expire) y **reactiva** (si un
 segmento responde 401/403). El corte se minimiza; si el proveedor invalida por IP o
 concurrencia, el plugin mitiga el impacto con reintentos y backoff.
 </details>
@@ -304,7 +304,7 @@ concurrencia, el plugin mitiga el impacto con reintentos y backoff.
 <summary><b>¿Qué es «token de sesión»?</b></summary>
 
 Algunos gateways entregan un token válido para **toda la sesión** (un `.m3u8` firmado por horas).
-Con **token de sesión** activado, JellyTV resuelve el token una vez, lo comparte entre todos los
+Con **token de sesión** activado, JellyTuner resuelve el token una vez, lo comparte entre todos los
 clientes y **no** lo renueva de forma proactiva; si el proveedor responde 401/403, lo vuelve a pedir.
 </details>
 
@@ -319,21 +319,21 @@ de cada canal muestran qué fuente está viva y cuál caída (con su último err
 <details>
 <summary><b>¿Es obligatoria la clave de TMDB?</b></summary>
 
-No. JellyTV funciona como proveedor de Live TV **sin ella**; TMDB solo añade sinopsis y año a la guía.
+No. JellyTuner funciona como proveedor de Live TV **sin ella**; TMDB solo añade sinopsis y año a la guía.
 </details>
 
 <details>
 <summary><b>Mi proveedor bloquea la IP de mi servidor, ¿qué hago?</b></summary>
 
 Configura un **proxy** en la pestaña Proxies (con su país) y, en la fuente del canal, elige ese **país de salida**:
-JellyTV descargará esa fuente a través de un proxy de ese país (con round-robin y enfriamiento del proxy caído).
+JellyTuner descargará esa fuente a través de un proxy de ese país (con round-robin y enfriamiento del proxy caído).
 Los proxies también se usan al resolver la cadena de un canal tokenizado.
 </details>
 
 <details>
 <summary><b>¿Por qué no se reproduce un canal DASH (.mpd), MP4 o con DRM?</b></summary>
 
-El relay solo trabaja con HLS y MPEG-TS. El contenido cifrado con DRM no se puede reproducir y JellyTV
+El relay solo trabaja con HLS y MPEG-TS. El contenido cifrado con DRM no se puede reproducir y JellyTuner
 no incluye ni incluirá forma de descifrarlo.
 </details>
 
@@ -346,19 +346,19 @@ Proyecto alineado al [template oficial de plugins de Jellyfin](https://github.co
 
 ```bash
 # Compilar (Release)
-dotnet build Jellyfin.Plugin.JellyTV.sln -c Release
+dotnet build Jellyfin.Plugin.JellyTuner.sln -c Release
 
 # Publicar el DLL
-dotnet publish Jellyfin.Plugin.JellyTV/Jellyfin.Plugin.JellyTV.csproj -c Release -o publish
+dotnet publish Jellyfin.Plugin.JellyTuner/Jellyfin.Plugin.JellyTuner.csproj -c Release -o publish
 
 # Pruebas de regresión (HLS, tokens, guías, proveedores e i18n del panel)
-dotnet run --project tests/JellyTV.HlsRegression -c Release -p:RunAnalyzers=false
+dotnet run --project tests/JellyTuner.HlsRegression -c Release -p:RunAnalyzers=false
 
 # Con comprobación contra los servicios públicos reales (necesita red)
-dotnet run --project tests/JellyTV.HlsRegression -c Release -p:RunAnalyzers=false -- --live
+dotnet run --project tests/JellyTuner.HlsRegression -c Release -p:RunAnalyzers=false -- --live
 ```
 
-**Panel de configuración.** Se escribe en piezas dentro de `Jellyfin.Plugin.JellyTV/Configuration/Page/` (`page.html`, `page.css`, `i18n.js`, `app.js`) y la compilación las une en el único `configPage.html` que sirve Jellyfin. El texto fuente está en español; las traducciones al inglés viven en `i18n.js` y una prueba de regresión falla si falta alguna.
+**Panel de configuración.** Se escribe en piezas dentro de `Jellyfin.Plugin.JellyTuner/Configuration/Page/` (`page.html`, `page.css`, `i18n.js`, `app.js`) y la compilación las une en el único `configPage.html` que sirve Jellyfin. El texto fuente está en español; las traducciones al inglés viven en `i18n.js` y una prueba de regresión falla si falta alguna.
 
 ---
 
@@ -366,5 +366,5 @@ dotnet run --project tests/JellyTV.HlsRegression -c Release -p:RunAnalyzers=fals
 
 Este proyecto se distribuye bajo la **GPL-3.0**. Consulta el archivo [`LICENSE`](LICENSE).
 
-> **Descargo:** JellyTV no está afiliado a Jellyfin, a iptv-org ni a The Movie Database (TMDB). Úsalo solo con
+> **Descargo:** JellyTuner no está afiliado a Jellyfin, a iptv-org ni a The Movie Database (TMDB). Úsalo solo con
 > proveedores y contenidos para los que tengas los derechos necesarios.
