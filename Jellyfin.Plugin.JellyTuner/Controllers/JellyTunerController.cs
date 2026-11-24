@@ -2065,10 +2065,15 @@ public class JellyTunerController : ControllerBase
         // Xtream: cada comprobación gasta una conexión de la cuenta. Pasa por la comprobación común, que da por vivo el canal que se
         // está viendo y reusa un resultado de menos de un minuto; sin esto, comprobar mientras se reproduce recibía 401/403 del
         // proveedor (cuenta ocupada) y marcaba caída una fuente que funcionaba.
-        if (Plugin.Instance?.ChannelHealthCheck.TryReuseXtreamStatus("check", url, type) is { } xtreamStatus)
+        // Con la cuenta sin conexión libre no se prueba (alive = null: sin comprobar), para no quitarle la última a quien dé play.
+        var xtreamStatus = Plugin.Instance?.ChannelHealthCheck.TryReuseXtreamStatus("check", url, type)
+            ?? await ChannelHealthCheckService.TrySkipBusyXtreamAsync("check", url, type, ct).ConfigureAwait(false);
+        if (xtreamStatus is not null)
         {
-            return Ok(new { alive = xtreamStatus.IsAlive, status = xtreamStatus.HttpStatus, bytes = xtreamStatus.BytesDownloaded });
+            return Ok(new { alive = xtreamStatus.AccountBusy ? (bool?)null : xtreamStatus.IsAlive, busy = xtreamStatus.AccountBusy, status = xtreamStatus.HttpStatus, bytes = xtreamStatus.BytesDownloaded, error = xtreamStatus.ErrorMessage });
         }
+
+        var xtreamSource = ChannelHealthCheckService.IsXtreamSource(url, type);
 
         // Una dirección de proveedor (jtv-provider://…) se comprueba igual que al reproducirla: resolviéndola a la real, con su token. El log
         // muestra la interna, nunca la resuelta (lleva el token).
@@ -2127,6 +2132,12 @@ public class JellyTunerController : ControllerBase
 
             var alive = response.IsSuccessStatusCode && bytes > 0;
             PluginLog.Info($"[CHECK] {shown} -> {(int)response.StatusCode} ({bytes} bytes) alive={alive}");
+            if (xtreamSource && (int)response.StatusCode is 401 or 403)
+            {
+                // La cuenta Xtream rechazó una conexión más: está llena, el canal no está caído.
+                return Ok(new { alive = (bool?)null, busy = true, status = (int)response.StatusCode, bytes, error = "El proveedor rechazó la conexión (cuenta Xtream ocupada)." });
+            }
+
             return Ok(new { alive, status = (int)response.StatusCode, bytes });
         }
         catch (OperationCanceledException)

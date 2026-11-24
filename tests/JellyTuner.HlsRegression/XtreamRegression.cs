@@ -22,7 +22,13 @@ internal static class XtreamRegression
         Check(stream.Url == "http://host:8080/live/ju%20an/p%2Fs/2157650.m3u8", "la URL de reproducción es /live/usuario/clave/id.m3u8 con el usuario y la clave escapados: " + stream.Url);
         Check((ICategorizedProvider)provider is not IContinuousTsProvider, "Xtream se sirve por el relay HLS (el .ts corta en cada ventana de token)");
 
-        Console.WriteLine("PASS: Xtream Codes (raíz, credenciales del enlace, id de proveedor y URL de reproducción HLS).");
+        // El chequeo de salud no se lleva la última conexión libre (ni prueba con la cuenta llena, donde el 403 no dice nada del canal).
+        Check(Jellyfin.Plugin.JellyTuner.Services.ChannelHealthCheckService.XtreamProbeAllowed(1, 3), "con 1/3 en uso se prueba: queda otra libre");
+        Check(!Jellyfin.Plugin.JellyTuner.Services.ChannelHealthCheckService.XtreamProbeAllowed(2, 3), "con 2/3 en uso no se prueba: se llevaría la última");
+        Check(!Jellyfin.Plugin.JellyTuner.Services.ChannelHealthCheckService.XtreamProbeAllowed(3, 3), "con la cuenta llena no se prueba");
+        Check(Jellyfin.Plugin.JellyTuner.Services.ChannelHealthCheckService.XtreamProbeAllowed(5, 0), "sin máximo declarado se prueba como antes");
+
+        Console.WriteLine("PASS: Xtream Codes (raíz, credenciales del enlace, id de proveedor, URL de reproducción HLS y conexiones libres del chequeo).");
     }
 
     private static void Check(bool condition, string message)

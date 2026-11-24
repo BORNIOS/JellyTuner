@@ -124,6 +124,11 @@ public class ChannelHealthCheckService
             return reused;
         }
 
+        if (await TrySkipBusyXtreamAsync(channelName, channelUrl, channelType, ct).ConfigureAwait(false) is { } busy)
+        {
+            return busy;
+        }
+
         // Check cache
         if (!forceRefresh && _healthCache.TryGetValue(channelUrl, out var cached))
         {
@@ -150,6 +155,7 @@ public class ChannelHealthCheckService
             }
 
             status.ChannelUrl = channelUrl;
+            MarkXtreamRefusal(status, channelUrl, channelType);
             _healthCache[channelUrl] = (status, DateTimeOffset.UtcNow);
             return status;
         }
@@ -167,6 +173,7 @@ public class ChannelHealthCheckService
             // Xtream: su dirección (…/live/u/p/id.m3u8|.ts) ya responde con video; se comprueba con una petición HTTP directa,
             // sin resolver tokens (eso es Extraído). Salida por país siempre directa (el token de Xtream se ata a la IP).
             var quick = await QuickCheckWithRetryAsync(channelName, channelUrl, null, ct).ConfigureAwait(false);
+            MarkXtreamRefusal(quick, channelUrl, channelType);
             _healthCache[channelUrl] = (quick, DateTimeOffset.UtcNow);
             return quick;
         }
@@ -506,6 +513,59 @@ public class ChannelHealthCheckService
             : null;
     }
 
+    /// <summary>
+    /// Xtream: probar el stream emite un token que ocupa una conexión de la cuenta ~1 min. Antes se pregunta a player_api (no ocupa
+    /// conexión): si la prueba se llevaría la última conexión libre, quien diera play en ese minuto recibiría 403, y si la cuenta ya está
+    /// llena el 403 de la prueba haría pasar por caído un canal vivo. En ambos casos no se prueba y la fuente conserva su estado.
+    /// </summary>
+    /// <param name="name">Nombre para el resultado.</param>
+    /// <param name="url">Dirección de la fuente.</param>
+    /// <param name="type">Tipo de la fuente.</param>
+    /// <param name="ct">Cancelación.</param>
+    /// <returns>Un resultado "cuenta ocupada", o <c>null</c> si se puede probar.</returns>
+    internal static async Task<ChannelHealthStatus?> TrySkipBusyXtreamAsync(string name, string url, int type, CancellationToken ct)
+    {
+        if (!IsXtreamSource(url, type)
+            || !Providers.ProviderUrl.TryParseChannel(url, out var providerId, out _)
+            || Plugin.Instance?.Providers.Get(providerId) is not Providers.XtreamProvider xtream)
+        {
+            return null;
+        }
+
+        try
+        {
+            var (active, max) = await xtream.ConnectionsAsync(ct).ConfigureAwait(false);
+            if (XtreamProbeAllowed(active, max))
+            {
+                return null;
+            }
+
+            PluginLog.Info($"[HEALTH] {name}: la cuenta Xtream tiene {active}/{max} conexiones en uso; no se prueba para no ocupar la última.");
+            return new ChannelHealthStatus { ChannelName = name, ChannelUrl = url, CheckedAt = DateTimeOffset.UtcNow, AccountBusy = true, ErrorMessage = $"Cuenta Xtream ocupada ({active}/{max} conexiones); no se comprobó." };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            // Sin player_api no se sabe cuántas hay en uso: se prueba como antes, y un 401/403 tampoco la marca caída.
+            return null;
+        }
+    }
+
+    /// <summary>La prueba ocupa una conexión: solo se prueba si después sigue quedando otra libre (o si la cuenta no declara máximo).</summary>
+    /// <param name="active">Conexiones en uso.</param>
+    /// <param name="max">Conexiones máximas (0 = no lo declara).</param>
+    /// <returns><c>true</c> si se puede probar.</returns>
+    internal static bool XtreamProbeAllowed(int active, int max) => max <= 0 || active + 1 < max;
+
+    // Un 401/403 del origen Xtream es la cuenta rechazando una conexión más (llena), no el canal caído.
+    private static void MarkXtreamRefusal(ChannelHealthStatus status, string url, int type)
+    {
+        if (status.HttpStatus is 401 or 403 && IsXtreamSource(url, type))
+        {
+            status.AccountBusy = true;
+            status.ErrorMessage = "El proveedor rechazó la conexión (cuenta Xtream ocupada); no se marca caída.";
+        }
+    }
+
     /// <summary>Xtream por su tipo o, para los importados antes de que existiera el tipo, por su dirección interna (jtv-provider://xc-…).</summary>
     /// <param name="url">Dirección de la fuente.</param>
     /// <param name="type">Tipo de la fuente.</param>
@@ -604,8 +664,14 @@ public class ChannelHealthCheckService
             PluginLog.Warn($"[HEALTH] {label}: {proxyFailures.Count} fuente(s) sin comprobar porque su proxy de salida no respondió ({proxyFailures[0].ErrorMessage}); conservan su estado.");
         }
 
+        var busyAccounts = results.Count(static r => r.AccountBusy);
+        if (busyAccounts > 0)
+        {
+            PluginLog.Info($"[HEALTH] {label}: {busyAccounts} fuente(s) Xtream sin comprobar porque su cuenta no tenía conexiones libres; conservan su estado.");
+        }
+
         var resultByUrl = results
-            .Where(static r => !r.ExitUnavailable)
+            .Where(static r => !r.ExitUnavailable && !r.AccountBusy)
             .GroupBy(r => r.ChannelUrl, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 

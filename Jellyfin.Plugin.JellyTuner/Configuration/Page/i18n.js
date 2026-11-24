@@ -443,7 +443,9 @@
   "Se copian a JellyTuner los canales, proxies, fuentes EPG, cuentas y ajustes de JellyTV, y la guía de Live TV pasa a apuntar a JellyTuner. Los datos de JellyTV quedan intactos.": "JellyTV's channels, proxies, EPG sources, accounts and settings are copied to JellyTuner, and the Live TV guide is pointed at JellyTuner. JellyTV's data stays intact.",
   "Importados {0} canales, {1} proxies, {2} fuentes EPG y {3} cuentas de JellyTV.": "Imported {0} channels, {1} proxies, {2} EPG sources and {3} accounts from JellyTV.",
   "JellyTuner ya tiene canales: la importación solo se hace en una instalación vacía.": "JellyTuner already has channels: importing only works on an empty installation.",
-  "No se pudo importar desde JellyTV. Revisa el log de JellyTuner.": "Could not import from JellyTV. Check the JellyTuner log."
+  "No se pudo importar desde JellyTV. Revisa el log de JellyTuner.": "Could not import from JellyTV. Check the JellyTuner log.",
+  "La cuenta Xtream no tiene conexiones libres: no se comprobó, la fuente conserva su estado.": "The Xtream account has no free connections: it was not checked, the source keeps its state.",
+  "Canal guardado. La cuenta Xtream no tiene conexiones libres, así que no se comprobó.": "Channel saved. The Xtream account has no free connections, so it was not checked."
 };
   var JT_EN_HTML = {
   "m1": "The plugin downloads your XMLTV sources, filters only your channels (by <code>tvg-id<\/code> or, if the source doesn't provide it, by name), enriches them with TMDB and merges a local guide that Jellyfin consumes automatically.",

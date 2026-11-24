@@ -235,6 +235,15 @@ internal sealed class XtreamProvider : ICategorizedProvider
         }
     }
 
+    /// <summary>Conexiones en uso y máximas de la cuenta. player_api no abre stream, así que no ocupa una conexión.</summary>
+    /// <param name="cancellationToken">Cancelación.</param>
+    /// <returns>Conexiones activas y máximas (0 si la cuenta no lo declara).</returns>
+    internal async Task<(int Active, int Max)> ConnectionsAsync(CancellationToken cancellationToken)
+    {
+        var user = ProviderJson.Obj(await CallAsync(null, cancellationToken).ConfigureAwait(false), "user_info");
+        return (ProviderJson.Int(user, "active_cons") ?? 0, ProviderJson.Int(user, "max_connections") ?? 0);
+    }
+
     private async Task<JsonElement> CallAsync(string? action, CancellationToken cancellationToken)
     {
         var url = $"{BaseUrl}/player_api.php?username={Uri.EscapeDataString(Account.Username)}&password={Uri.EscapeDataString(Account.Password)}"

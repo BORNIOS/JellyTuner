@@ -43,4 +43,10 @@ public class ChannelHealthStatus
     /// says nothing about the channel, so it must not mark it dead.
     /// </summary>
     public bool ExitUnavailable { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the source was not tested (or was refused) because its Xtream account had no
+    /// free connection: the result says nothing about the channel, so it must not mark it dead.
+    /// </summary>
+    public bool AccountBusy { get; set; }
 }

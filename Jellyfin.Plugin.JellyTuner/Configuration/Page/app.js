@@ -964,7 +964,8 @@
           var exitEl = document.getElementById('srcExit_'+i);
           box.textContent = 'Comprobando…';
           this.quickCheck(urlEl.value.trim(), type, (exitEl && type !== 2) ? exitEl.value : null, type === 2).then(function(al){
-              s.IsAlive = !!al; s.LastCheckedAt = new Date().toISOString(); s.LastError = al ? null : 'No respondió la comprobación';
+              if(al === null){ JellyTuner.notify('La cuenta Xtream no tiene conexiones libres: no se comprobó, la fuente conserva su estado.','warn'); }
+              else { s.IsAlive = !!al; s.LastCheckedAt = new Date().toISOString(); s.LastError = al ? null : 'No respondió la comprobación'; }
               box.innerHTML = self.sourceHealthHtml(s)+' <button is="emby-button" type="button" class="raised emby-button jt-secondary" style="padding:2px 8px;font-size:.72em;" onclick="JellyTuner.checkSourceNow('+i+')"><span>Comprobar ahora</span></button>';
           });
       },
@@ -1015,12 +1016,14 @@
           // se guarda activo (ON); si ninguna responde, se guarda como OFF.
           var wantEnabled = document.getElementById('chEnabled').checked;
           var anyAlive = false;
+          var anyUnknown = false;   // alguna fuente sin comprobar (cuenta Xtream ocupada): no basta para darlo por caído
           var checked = {};   // indice de fuente -> resultado de la comprobacion
           var seq = Promise.resolve(false);
           srcs.forEach(function(s, i){
               seq = seq.then(function(done){
                   if(done) return true;   // ya hay una viva: no seguimos comprobando
                   return self.quickCheck(s.Url, s.Type, s.ExitCountry, s.SessionToken).then(function(al){
+                      if(al === null){ anyUnknown = true; return false; }
                       checked[i] = !!al;
                       if(al){ anyAlive = true; return true; }
                       return false;
@@ -1036,11 +1039,11 @@
                       s.LastCheckedAt = now;
                   }
               });
-              ch.IsEnabled = anyAlive ? wantEnabled : false;
+              var dead = !anyAlive && !anyUnknown;
+              ch.IsEnabled = dead ? false : wantEnabled;
               // Caído por chequeo (no por decisión del usuario): queda AutoDisabled para que el chequeo programado lo reactive al volver.
-              ch.AutoDisabled = !anyAlive && wantEnabled;
-              ch.LastCheckAlive = anyAlive;
-              ch.LastCheckedAt = now;
+              ch.AutoDisabled = dead && wantEnabled;
+              if(anyAlive || dead){ ch.LastCheckAlive = anyAlive; ch.LastCheckedAt = now; }
               ch.Sources = srcs;
               ch.Url = srcs[0].Url;
               ch.Type = srcs[0].Type;
@@ -1049,7 +1052,9 @@
               ch.FallbackUrl2 = srcs[2] ? srcs[2].Url : null;
               Dashboard.hideLoadingMsg();
               self._save(function(){ self.closeChannelModal(); self.renderAll(); });
-              JellyTuner.notify(anyAlive ? 'Canal guardado: VIVO y ACTIVO.' : 'Ninguna fuente respondió. Canal guardado como OFF (caído).', anyAlive ? 'ok' : 'warn');
+              if(anyAlive) JellyTuner.notify('Canal guardado: VIVO y ACTIVO.','ok');
+              else if(dead) JellyTuner.notify('Ninguna fuente respondió. Canal guardado como OFF (caído).','warn');
+              else JellyTuner.notify('Canal guardado. La cuenta Xtream no tiene conexiones libres, así que no se comprobó.','warn');
           }).catch(function(){
               Dashboard.hideLoadingMsg();
               ch.IsEnabled = wantEnabled;
@@ -1059,7 +1064,8 @@
       },
       quickCheck: function(url, type, exit, sessionToken){
           return ApiClient.ajax({ type:'POST', url:'/JellyTuner/check-source?url='+encodeURIComponent(url)+'&type='+((typeof type==='number'?type:0)||0)+(exit ? '&exit='+encodeURIComponent(exit) : '')+(sessionToken ? '&sessionToken=true' : ''), dataType:'json' })
-              .then(function(r){ return !!(r && r.alive); })
+              // null = sin comprobar (cuenta Xtream sin conexión libre): no dice nada del canal.
+              .then(function(r){ return r && r.busy ? null : !!(r && r.alive); })
               .catch(function(){ return false; });
       },
       toggleChannel: function(id){
