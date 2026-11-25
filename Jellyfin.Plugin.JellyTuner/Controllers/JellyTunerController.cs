@@ -2073,7 +2073,13 @@ public class JellyTunerController : ControllerBase
             return Ok(new { alive = xtreamStatus.AccountBusy ? (bool?)null : xtreamStatus.IsAlive, busy = xtreamStatus.AccountBusy, status = xtreamStatus.HttpStatus, bytes = xtreamStatus.BytesDownloaded, error = xtreamStatus.ErrorMessage });
         }
 
-        var xtreamSource = ChannelHealthCheckService.IsXtreamSource(url, type);
+        // Xtream: la misma prueba del chequeo (el canal frío tarda ~11 s y responde vacío mientras arranca; aquí se cortaba a los 8 s).
+        if (ChannelHealthCheckService.IsXtreamSource(url, type) && Plugin.Instance?.ChannelHealthCheck is { } xtreamHealth)
+        {
+            var checkedStatus = await xtreamHealth.CheckXtreamSourceAsync(url, type, ct).ConfigureAwait(false);
+            PluginLog.Info($"[CHECK] Xtream -> {checkedStatus.HttpStatus} alive={checkedStatus.IsAlive} busy={checkedStatus.AccountBusy} {checkedStatus.ErrorMessage}");
+            return Ok(new { alive = checkedStatus.AccountBusy ? (bool?)null : checkedStatus.IsAlive, busy = checkedStatus.AccountBusy, status = checkedStatus.HttpStatus, bytes = checkedStatus.BytesDownloaded, error = checkedStatus.ErrorMessage });
+        }
 
         // Una dirección de proveedor (jtv-provider://…) se comprueba igual que al reproducirla: resolviéndola a la real, con su token. El log
         // muestra la interna, nunca la resuelta (lleva el token).
@@ -2132,12 +2138,6 @@ public class JellyTunerController : ControllerBase
 
             var alive = response.IsSuccessStatusCode && bytes > 0;
             PluginLog.Info($"[CHECK] {shown} -> {(int)response.StatusCode} ({bytes} bytes) alive={alive}");
-            if (xtreamSource && (int)response.StatusCode is 401 or 403)
-            {
-                // La cuenta Xtream rechazó una conexión más: está llena, el canal no está caído.
-                return Ok(new { alive = (bool?)null, busy = true, status = (int)response.StatusCode, bytes, error = "El proveedor rechazó la conexión (cuenta Xtream ocupada)." });
-            }
-
             return Ok(new { alive, status = (int)response.StatusCode, bytes });
         }
         catch (OperationCanceledException)

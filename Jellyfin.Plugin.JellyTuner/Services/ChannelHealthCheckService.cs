@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -147,7 +148,9 @@ public class ChannelHealthCheckService
             try
             {
                 var resolved = await providers.ResolveAsync(channelUrl, ct).ConfigureAwait(false);
-                status = await QuickCheckWithRetryAsync(channelName, resolved.FinalUrl, exitCountry, ct).ConfigureAwait(false);
+                status = IsXtreamSource(channelUrl, channelType)
+                    ? await QuickCheckXtreamAsync(channelName, resolved.FinalUrl, ct).ConfigureAwait(false)
+                    : await QuickCheckWithRetryAsync(channelName, resolved.FinalUrl, exitCountry, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -172,7 +175,7 @@ public class ChannelHealthCheckService
         {
             // Xtream: su dirección (…/live/u/p/id.m3u8|.ts) ya responde con video; se comprueba con una petición HTTP directa,
             // sin resolver tokens (eso es Extraído). Salida por país siempre directa (el token de Xtream se ata a la IP).
-            var quick = await QuickCheckWithRetryAsync(channelName, channelUrl, null, ct).ConfigureAwait(false);
+            var quick = await QuickCheckXtreamAsync(channelName, channelUrl, ct).ConfigureAwait(false);
             MarkXtreamRefusal(quick, channelUrl, channelType);
             _healthCache[channelUrl] = (quick, DateTimeOffset.UtcNow);
             return quick;
@@ -215,6 +218,49 @@ public class ChannelHealthCheckService
             : await QuickCheckWithRetryAsync(channelName, finalUrl, null, ct).ConfigureAwait(false);
         status.ChannelUrl = channelUrl;
         _healthCache[channelUrl] = (status, DateTimeOffset.UtcNow);
+        return status;
+    }
+
+    /// <summary>
+    /// Checks one Xtream source the same way the scheduled check does ("Comprobar ahora" in the editor): cold-start retry and
+    /// a 401/403 read as a busy account. Never runs ffmpeg.
+    /// </summary>
+    /// <param name="url">Internal provider address or direct <c>…/live/u/p/id</c> URL.</param>
+    /// <param name="type">Source type.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The source health.</returns>
+    public async Task<ChannelHealthStatus> CheckXtreamSourceAsync(string url, int type, CancellationToken ct)
+    {
+        ChannelHealthStatus status;
+        try
+        {
+            var origin = Providers.ProviderUrl.IsProviderUrl(url) && Plugin.Instance?.Providers is { } providers
+                ? (await providers.ResolveAsync(url, ct).ConfigureAwait(false)).FinalUrl
+                : url;
+            status = await QuickCheckXtreamAsync("check", origin, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            status = new ChannelHealthStatus { ChannelName = "check", CheckedAt = DateTimeOffset.UtcNow, ErrorMessage = ex.Message };
+        }
+
+        status.ChannelUrl = url;
+        MarkXtreamRefusal(status, url, type);
+        _healthCache[url] = (status, DateTimeOffset.UtcNow);
+        return status;
+    }
+
+    // Xtream con el canal frío (nadie lo ve): el CDN tarda ~11 s y responde 200 vacío mientras lo levanta. Repetir con el mismo token
+    // sigue vacío; un pedido nuevo al origen ya lo encuentra arrancado. Un 200 vacío no deja ocupada una conexión de la cuenta.
+    private async Task<ChannelHealthStatus> QuickCheckXtreamAsync(string channelName, string originUrl, CancellationToken ct)
+    {
+        var status = await QuickCheckWithRetryAsync(channelName, originUrl, null, ct).ConfigureAwait(false);
+        for (var attempt = 0; attempt < 2 && status.HttpStatus == 200 && status.BytesDownloaded == 0; attempt++)
+        {
+            PluginLog.Info($"[HEALTH] {channelName}: el proveedor respondió vacío (canal arrancando); se reintenta.");
+            status = await QuickHttpCheckAsync(channelName, originUrl, null, ct).ConfigureAwait(false);
+        }
+
         return status;
     }
 
@@ -887,12 +933,17 @@ public class ChannelHealthCheckService
             var processInfo = new ProcessStartInfo
             {
                 FileName = ffmpeg,
-                Arguments = BuildFfmpegArgs(streamUrl),
                 UseShellExecute = false,
                 RedirectStandardOutput = false,
                 RedirectStandardError = false,
                 CreateNoWindow = true,
             };
+
+            // Cada argumento por separado: la URL viaja como un solo argumento aunque traiga comillas o espacios (no se puede colar otro).
+            foreach (var argument in FfmpegArgs(streamUrl))
+            {
+                processInfo.ArgumentList.Add(argument);
+            }
 
             using var process = Process.Start(processInfo);
             if (process is null)
@@ -938,10 +989,8 @@ public class ChannelHealthCheckService
     /// <summary>
     /// Builds ffmpeg command-line arguments for a short decode probe.
     /// </summary>
-    private static string BuildFfmpegArgs(string streamUrl)
-    {
-        return $@"-v error -hide_banner -nostats -nostdin -timeout {FFMPEGNETWORKTIMEOUTMICROSECONDS} -i ""{streamUrl}"" -t {FFMPEGPROBEDURATIONSECONDS} -f null -";
-    }
+    private static string[] FfmpegArgs(string streamUrl)
+        => ["-v", "error", "-hide_banner", "-nostats", "-nostdin", "-timeout", FFMPEGNETWORKTIMEOUTMICROSECONDS.ToString(CultureInfo.InvariantCulture), "-i", streamUrl, "-t", FFMPEGPROBEDURATIONSECONDS.ToString(CultureInfo.InvariantCulture), "-f", "null", "-"];
 
     /// <summary>
     /// Finds ffmpeg executable from Jellyfin-managed locations first.
