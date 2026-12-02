@@ -9,7 +9,7 @@
 <img src="Jellyfin.Plugin.JellyTuner/Resources/logo.png" alt="JellyTuner" width="640">
 
 **Plugin para Jellyfin** que convierte tus canales IPTV en un **proveedor nativo de Live TV**:
-Directo, FAST y Tokenizado, con renovación automática de tokens, fuentes de respaldo y guía EPG automática,
+Directo, FAST, Extraído, Xtream Codes y STBEmu, con renovación automática de tokens, fuentes de respaldo y guía EPG automática,
 **sin tuner externo y sin transcodificar**.
 
 <br>
@@ -30,20 +30,33 @@ Si contratas servicios de TV por internet (IPTV), cada canal es una dirección w
 
 ---
 
+## 🆕 Novedades en 2.0
+
+> **¿Vienes de JellyTV?** JellyTV ahora se llama **JellyTuner** (ya existía una app llamada JellyTV). Para Jellyfin es un plugin nuevo: instala JellyTuner, abre **Panel → Plugins → JellyTuner → Resumen** y pulsa **Importar desde JellyTV**. Trae canales, respaldos, proxies, fuentes EPG y ajustes en un paso. Cuando lo compruebes, desinstala JellyTV.
+
+- 🔐 **Cuentas Xtream Codes** — agrega servidor, usuario y contraseña, recorre su catálogo por categorías e importa solo los canales que quieres. Cada canal visto ocupa **una sola conexión** de la cuenta aunque lo vean varios clientes, y la verificación de salud nunca gasta la última conexión libre.
+- 📟 **STBEmu (portales MAC)** — con la dirección del servidor y la MAC, el portal aparece como un proveedor más, con su enlace por conexión y su latido mientras ves.
+- 🌶️ **Canela TV** — nuevo proveedor del Catálogo: canales en vivo, guía y logos, con el catálogo de tu región (México/LatAm o Estados Unidos).
+- 🏷️ **Tipos de canal propios** — Directo, FAST, Extraído (antes «Tokenizado»), Xtream Codes y STBEmu.
+- 🪪 **Identidad más lista** — un canal que se llama exactamente igual que un canal de tus guías de proveedor (Plex, Samsung, Pluto…) se reconoce solo. El país del canal evita tomar la guía de otro país.
+- ⚡ **Encender o apagar un canal** se refleja al instante en Live TV, sin esperar al *Refresh Guide*.
+
+---
+
 ## ✨ Características
 
 - 📡 **Proveedor nativo de Live TV** — tus canales aparecen directamente en *Canales* de todos tus clientes. **No necesitas un tuner M3U externo**.
-- 🔀 **Tres tipos de canal**: **Directo**, **FAST** y **Tokenizado**, gestionados uno a uno desde la configuración.
+- 🔀 **Cinco tipos de canal**: **Directo**, **FAST**, **Extraído**, **Xtream Codes** y **STBEmu**, gestionados uno a uno desde la configuración.
 - 🔑 **Tokens automáticos** — si tu proveedor rota la URL o usa páginas con token (redirecciones, iframes o un `.m3u8` embebido en el HTML), JellyTuner lo encuentra y **mantiene el token fresco** (renovación reactiva ante 401/403 y, en tokens efímeros, anticipada). Cualquier `.m3u8` con token encontrado en la página se toma como la transmisión oficial.
 - ⏱️ **Modo «token de sesión»** — para proveedores que emiten un token válido **toda la sesión**: JellyTuner lo resuelve una vez y lo comparte entre todos los clientes, sin renovaciones innecesarias.
 - 🛡️ **Varias fuentes por canal (respaldos)** — cada canal puede tener varias fuentes; el plugin comprueba cuáles están vivas, **conmuta solo a la siguiente viva** y te muestra la salud de **cada fuente** por separado.
 - ⚡ **Sin transcodificar** — el relay reescribe el HLS y entrega los segmentos desde memoria; el video no se guarda en disco ni se re-codifica.
 - 📺 **Guía EPG automática** — identifica tus canales en iptv-org y busca solos su guía; además admite tus propias fuentes XMLTV y páginas de guía por canal.
-- 🪪 **Identidad de canal con iptv-org** — completa país, `tvg-id`, logo y sitio web sin pisar lo que escribiste.
+- 🪪 **Identidad de canal con iptv-org y tus guías de proveedor** — completa país, `tvg-id`, logo y sitio web sin pisar lo que escribiste.
 - 🎬 **Enriquecimiento TMDB opcional** — títulos, descripciones y año para los programas de tu guía.
 - 📋 **Playlist M3U para apps externas** (IPTV Smarters, IPVIO, VLC…) siempre por el relay, con botón de copiar.
 - 🧩 **Proxies opcionales** — para proveedores que bloquean tu IP o canales restringidos por país.
-- 📚 **Catálogo de proveedores FAST** — importa canales de Pluto TV, Plex, Tubi y Runtime directo de su API; si ya tienes el canal, se añade como respaldo.
+- 📚 **Catálogo de proveedores** — importa canales de Pluto TV, Plex, Tubi, Runtime y Canela TV directo de su API, y de tus cuentas Xtream Codes y STBEmu por categoría; si ya tienes el canal, se añade como respaldo.
 - 🌐 **Panel en español e inglés** — sigue el idioma de tu usuario de Jellyfin.
 - 🖥️ **Panel de administración** — tablas con búsqueda y orden (por defecto alfabético), editor por canal, salud, cobertura de la guía, diagnóstico y registro.
 
@@ -103,7 +116,7 @@ Desde **Panel → Plugins → JellyTuner** gestionas todo con pestañas:
 |---|---|
 | **Resumen** | Estado general, **salud de canales** (verificación manual con barra de progreso, incluye los canales apagados; un canal apagado que resulta estar vivo se enciende solo) y *Acceso rápido*: copiar la playlist M3U y la URL de la guía; diagnóstico (sesiones y registro) |
 | **Canales** | Tabla de canales y editor por canal: nombre, tipo, **fuentes de respaldo**, logo, `tvg-id`, país, categoría, User-Agent y cabeceras, identidad y guía propia |
-| **Catálogo** | Canales de **Pluto TV, Plex, Tubi y Runtime** consultados directamente en cada proveedor, en un acordeón por proveedor para marcar solo los que quieres importar |
+| **Catálogo** | Canales de **Pluto TV, Plex, Tubi, Runtime y Canela TV** consultados directamente en cada proveedor, y tus cuentas **Xtream Codes** y **STBEmu**, en un acordeón por proveedor para marcar solo los que quieres importar |
 | **Guía EPG** | Fuentes XMLTV, sincronización con barra de progreso, cobertura por canal y qué fuente fue la principal de cada uno |
 | **Proxies** | Proxies por país, con estado |
 | **Ajustes** | Cómo llegan los canales a Live TV, URL pública, User-Agent, TMDB, guía automática, recetas de guía HTML, zona horaria, tareas programadas y almacenamiento |
@@ -114,9 +127,11 @@ Desde **Panel → Plugins → JellyTuner** gestionas todo con pestañas:
 |---|---|---|
 | 🟢 **Directo** | La URL ya es el stream final y responde 200 | Se entrega tal cual, sin pasar por el relay |
 | 🔵 **FAST** | Canal público (HLS) sin autenticación | Limpia beacons y anuncios de la playlist y sirve los segmentos por el relay |
-| 🟠 **Tokenizado** | La URL es una página/gateway que entrega o redirige a un `m3u8?token=…` | Resuelve redirecciones, meta-refresh, **iframes** y el `m3u8` embebido en el HTML, y renueva el token |
+| 🟠 **Extraído** *(antes Tokenizado)* | La URL es una página/gateway que entrega o redirige a un `m3u8?token=…` | Resuelve redirecciones, meta-refresh, **iframes** y el `m3u8` embebido en el HTML, y renueva el token |
+| 🟣 **Xtream Codes** | Canal importado de una cuenta Xtream | Lo sirve por el relay HLS con una sola conexión a la cuenta, compartida entre todos los que lo ven |
+| 🟤 **STBEmu** | Canal importado de un portal MAC | Pide un enlace nuevo por conexión y mantiene el latido del portal mientras se ve |
 
-El check **Token por sesión** solo aparece en fuentes **Tokenizado**: indica que el token vale toda la sesión. Cada fuente puede además tener un **país de salida** (se descarga por un proxy de ese país); el canal puede tener **User-Agent y cabeceras** propios.
+El check **Token por sesión** solo aparece en fuentes **Extraído**: indica que el token vale toda la sesión. Cada fuente puede además tener un **país de salida** (se descarga por un proxy de ese país); el canal puede tener **User-Agent y cabeceras** propios.
 
 ### Canales «sucios» (gateway → iframe → m3u8)
 
@@ -139,7 +154,9 @@ Ejemplo: `https://gateway.example/online.php?stream=canal` devuelve HTML con un 
 | **Directo** | URL del proveedor | Direct Play real: sin relay, sin remux |
 | **Directo con país de salida** | Relay (por un proxy de ese país) | El dispositivo no puede llegar al origen bloqueado |
 | **Directo con ventana DVR enorme** | Relay (recorta a ~60 s de vivo) | Algunos proveedores publican horas de DVR (p. ej. 12 h = 10 800 segmentos, ~460 KB por recarga) y el navegador tarda en arrancar. Se detecta en la verificación de salud: hasta que corra una, el canal sigue directo |
-| **Tokenizado** (de sesión o efímero) | Relay | El proveedor ata el token a la IP que lo pidió (el servidor); un cliente con otra IP recibiría 403 |
+| **Extraído** (de sesión o efímero) | Relay | El proveedor ata el token a la IP que lo pidió (el servidor); un cliente con otra IP recibiría 403 |
+| **Xtream Codes** | Relay HLS | Una sola conexión a la cuenta por canal, sin importar cuántos clientes lo vean |
+| **STBEmu** | Relay MPEG-TS | El portal entrega un enlace por conexión y exige su latido |
 | **FAST** | Relay con limpieza | Se eliminan beacons y anuncios y se recorta la ventana DVR |
 
 - **Token de sesión:** el plugin lo resuelve **una sola vez** y lo comparte entre todos los clientes (se reutiliza unos 10 minutos y se refresca de forma anticipada).
@@ -157,7 +174,7 @@ Además del servicio nativo, JellyTuner expone una playlist M3U y una guía XMLT
 | Playlist | `https://tu-servidor/JellyTuner/m3u?key=<RelayKey>` (alias `tuner.m3u`) |
 | Guía | `https://tu-servidor/JellyTuner/epg.xml` |
 
-- **Siempre por el relay**: todos los canales (Directo, FAST y Tokenizado) salen como `/JellyTuner/stream.m3u8?…&relay=1`; la playlist **nunca** contiene la URL del proveedor. Así el cliente no necesita resolver tokens ni conocer el origen, y la extensión `.m3u8` permite que ExoPlayer y similares detecten HLS.
+- **Siempre por el relay**: todos los canales (de cualquier tipo) salen como `/JellyTuner/stream.m3u8?…&relay=1`; la playlist **nunca** contiene la URL del proveedor. Así el cliente no necesita resolver tokens ni conocer el origen, y la extensión `.m3u8` permite que ExoPlayer y similares detecten HLS.
 - **Tolerante a listas viejas**: si un cliente guardó una playlist antigua, el relay sirve la fuente activa actual del canal.
 - **Sin caché**: la respuesta lleva `Cache-Control: no-store`, pero muchas apps guardan la lista localmente; configura su refresco (al iniciar / cada X horas) o vuelve a cargarla tras cambiar canales.
 - **Copiar las URLs**: en *Resumen → Acceso rápido* hay un botón **Copiar** para la playlist y otro para la guía. Usan la *URL pública de streaming* de Ajustes si está definida; si no, la dirección con la que abriste Jellyfin.
@@ -173,9 +190,9 @@ El modo se elige en **Ajustes → Cómo llegan los canales a Live TV**.
 
 ---
 
-## 📚 Catálogo de proveedores FAST
+## 📚 Catálogo de proveedores
 
-La pestaña **Catálogo** importa canales gratuitos (Pluto TV, Plex, Tubi y Runtime) **sin intermediarios**: el plugin le pregunta a cada proveedor con la misma API que usa su web, no a listas de terceros.
+La pestaña **Catálogo** importa canales gratuitos (Pluto TV, Plex, Tubi, Runtime y Canela TV) **sin intermediarios**: el plugin le pregunta a cada proveedor con la misma API que usa su web, no a listas de terceros.
 
 1. Abre un proveedor del acordeón: se consulta su catálogo (se recuerda 15 minutos).
 2. Marca los canales que quieres. Los que ya importaste salen como *Importado*, y los que coinciden por nombre con uno que ya tienes salen como *Ya tienes uno igual* (muchos canales están en varios proveedores).
@@ -190,18 +207,27 @@ Cómo se reproducen: el canal no guarda una URL con token sino una dirección in
 | **Plex** | Token anónimo de `clients.plex.tv` y `epg.provider.plex.tv` | Por IP (278 canales desde México) |
 | **Tubi** | `tubitv.com/live` y `oz/epg/programming`, sin cuenta | Por IP: desde México son pocos canales; el de EE. UU. es mucho mayor |
 | **Runtime** | API de su web (`api-ott.runtime.tv`) con el token público que la página entrega a cualquier visitante; sin cuenta | ~40 canales lineales de cine, series y aliados; algunos solo en ciertos países |
+| **Canela TV** | Guía pública de `catalog-service-cdn.cms.api.canela.tv` y la autorización anónima de su web (sin cuenta, sin DRM) | Por IP: 38 canales desde México, 44 desde EE. UU. |
+
+### Cuentas Xtream Codes y STBEmu
+
+Con el botón **Agregar proveedor** registras una cuenta **Xtream Codes** (servidor, usuario y contraseña) o un portal **STBEmu** (dirección y MAC). Aparecen en el acordeón como un proveedor más, pero su catálogo es demasiado grande para listarlo entero: abres una **categoría** (por ejemplo `MX | Deportes`) y eliges sus canales.
+
+- **Una conexión por canal, no por espectador.** El primer cliente abre la conexión a la cuenta; los demás que ven el mismo canal leen de la misma sesión del relay. El proveedor solo ve una conexión.
+- **La salud respeta tu límite de conexiones.** Antes de probar un canal Xtream se consulta `player_api` (que no ocupa conexión); si la cuenta está llena o a una de llenarse, no se prueba y el canal conserva su estado. Un 401/403 de una cuenta llena no marca el canal como caído.
 
 - **Geobloqueo:** el proveedor decide el catálogo por la IP de quien pregunta, es decir, la del servidor. El selector *Consultar los catálogos desde* usa un proxy de salida de otro país (pestaña **Proxies**); los canales importados guardan ese país de salida y se descargan por ese proxy.
 - Las direcciones y APIs de estos servicios no son oficiales ni estables: si un proveedor cambia la suya, ese proveedor deja de funcionar hasta que se actualice el plugin. La verificación de salud lo marca.
-- Los proveedores se añaden como código (una clase por proveedor); aún no están Samsung TV Plus, LG Channels ni Canela TV. Roku y ViX se descartaron: sus streams van cifrados con DRM (Widevine) y no pueden pasar por el relay.
+- Los proveedores se añaden como código (una clase por proveedor); aún no están Samsung TV Plus ni LG Channels. Roku y ViX se descartaron: sus streams van cifrados con DRM (Widevine) y no pueden pasar por el relay.
 
 ## 🪪 Identidad de los canales (iptv-org)
 
 Cada canal puede identificarse en la [base de datos pública de iptv-org](https://github.com/iptv-org/database) (Unlicense; cubre canales de TV, web y FAST). Con la identidad el plugin **rellena lo que le falte al canal**: país, `tvg-id`, logo y sitio web. Nunca pisa lo que escribiste tú.
 
 - **Buscar identidad** (en la ficha del canal) propone candidatos. Si el `tvg-id` del canal coincide con un id de la base (p. ej. `ESPN.us`), esa coincidencia gana.
-- **Tus guías locales también cuentan como candidatos.** Pluto, Samsung, Plex o Tubi no usan `tvg-id` sino su propio id de canal: al sincronizar la guía, el plugin guarda la lista de canales de cada fuente que añadiste a mano, y *Buscar identidad* los ofrece junto con su logo («guía Plex»). Al elegir uno, su id pasa al `tvg-id` del canal. Nada se aplica solo.
-- **Completar identidad y logos** (pestaña Canales) lo hace en lote y solo aplica coincidencias exactas; si el nombre existe en varios países (p. ej. `ESPN` en US, BR, AU) y el canal no tiene país, **no adivina** y lo deja sin tocar. Lo que confirmas a mano no se sobrescribe.
+- **Tus guías locales también cuentan como candidatos.** Pluto, Samsung, Plex o Tubi no usan `tvg-id` sino su propio id de canal: al sincronizar la guía, el plugin guarda la lista de canales de cada fuente que añadiste a mano, y *Buscar identidad* los ofrece junto con su logo («guía Plex»). Al elegir uno, su id pasa al `tvg-id` del canal.
+- **Completar identidad y logos** (pestaña Canales, y también antes de cada sincronización de la guía) lo hace en lote y solo aplica coincidencias exactas. Si iptv-org no conoce el canal, busca en tus guías de proveedor: un nombre **idéntico y único** (p. ej. «Naturaleza Salvaje» en Plex) le da su id de guía, logo y país. Si el nombre existe en varios países (p. ej. `ESPN` en US, BR, AU, o `HGTV` en las guías de Samsung de Italia y EE. UU.) y el canal no tiene país, **no adivina** y lo deja sin tocar.
+- **El país manda al emparejar la guía por nombre.** Los ids de Samsung TV Plus llevan el país (`IT900003FU` es Italia), así que un HGTV de EE. UU. no toma la guía italiana. Si varias guías traen el canal solo por nombre, gana la que va primero en tu lista de fuentes, no la que trae más horas. Lo que confirmas a mano no se sobrescribe.
 - Los datos de iptv-org son tres archivos JSON públicos (`channels.json`, `logos.json` y `guides.json`, unos 5 MB de descarga comprimida, ≈40 MB descomprimidos) que solo describen a los canales; **no traen programación** (esa viene de la guía, más abajo). El plugin guarda una copia reducida como caché en la **carpeta de caché de Jellyfin** (`<caché>/JellyTuner/iptvorg.json`) durante 7 días, así que no se vuelven a descargar en cada uso. Es desechable (si se borra, se vuelve a bajar sola) e independiente del almacenamiento (PostgreSQL o JSON). No hacen falta claves.
 
 > Los logos son marcas de sus emisores: JellyTuner solo guarda el **enlace**, nunca lo copia ni lo redistribuye.
