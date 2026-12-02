@@ -55,3 +55,6 @@ secrets.json
 
 # Capturas de red de proveedores (traen IP y datos de sesión)
 *.har
+
+# Varios
+/.impeccable
