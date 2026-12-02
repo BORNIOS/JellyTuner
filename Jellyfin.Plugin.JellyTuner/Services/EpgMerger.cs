@@ -73,9 +73,15 @@ internal static class EpgMerger
         // Una guía emparejada solo por nombre puede ser la de otro país u otro idioma ("AT - Cartoonito" en alemán): mientras haya
         // una fiable que cubra un día, la de nombre solo rellena huecos aunque cubra más días.
         var reliableDay = candidates.Any(c => IsReliable(c) && CoveredHours(c, now) >= 24);
+        // Todas emparejadas solo por nombre: cualquiera puede ser la de otro país, y la que trae más horas no es más probable que sea
+        // la correcta. Manda el orden de las fuentes (las configuradas antes que las automáticas); la puntuación solo desempata.
+        var nameOnly = candidates.All(static c => !IsReliable(c) && !c.IsOwn);
+        var order = candidates.Select(static (c, i) => (c.SourceId, i)).GroupBy(static p => p.SourceId).ToDictionary(static g => g.Key, static g => g.First().i, StringComparer.Ordinal);
         var ranked = candidates
             .Where(static c => c.Items.Count > 0)
             .OrderBy(c => reliableDay && !IsReliable(c) ? 1 : 0)
+            // Una que solo trae relleno ("No Data", puntuación 0,001) sigue al final.
+            .ThenBy(c => !nameOnly ? 0 : scores[c.SourceId] <= 0.001 ? int.MaxValue : order[c.SourceId])
             .ThenByDescending(c => scores[c.SourceId])
             .ToList();
         var contributed = new Dictionary<string, int>(StringComparer.Ordinal);

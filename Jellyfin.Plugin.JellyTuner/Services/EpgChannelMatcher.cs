@@ -27,6 +27,12 @@ internal static class EpgChannelMatcher
         "DK", "FI", "IS", "LT", "LV", "EE", "UA", "BY", "GE", "AM", "IL", "ZA", "NZ", "SG", "MY", "TH", "ID", "PH", "HK", "TW", "VN", "JM", "TT", "BS", "MT",
     };
 
+    // Id de Samsung TV Plus: país + 0 o 2 letras + al menos 4 dígitos, en mayúsculas. No confunde "ESPN2" ni "FOXSPORTS2" con un país.
+    private static readonly System.Text.RegularExpressions.Regex SamsungId = new(
+        "^[A-Z]{2}(?:[A-Z]{2})?[0-9]{4,}[A-Z0-9]*$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(100));
+
     /// <summary>
     /// Clave con la que la guía local identifica a un canal: su tvg-id o, si no lo tiene, una clave derivada del id del canal.
     /// </summary>
@@ -45,7 +51,8 @@ internal static class EpgChannelMatcher
         var dot = xmltvId.LastIndexOf('.');
         if (dot <= 0 || xmltvId.Length - dot - 1 != 2)
         {
-            return null;
+            // Samsung TV Plus antepone el país a su id ("IT900003FU", "USBA300040WR"): sin él, "HGTV" de Italia valía para cualquier país.
+            return SamsungId.IsMatch(xmltvId) && KnownCountries.Contains(xmltvId[..2]) ? xmltvId[..2] : null;
         }
 
         var suffix = xmltvId[(dot + 1)..];

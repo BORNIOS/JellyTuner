@@ -639,7 +639,7 @@ public class EpgFilterService
             var identity = Plugin.Instance?.ChannelIdentity;
             if (identity is not null)
             {
-                var (updated, _) = await identity.EnrichAsync(enabled, ct).ConfigureAwait(false);
+                var (updated, _) = await identity.EnrichAsync(enabled, LoadGuideChannels(config.EpgSources), ct).ConfigureAwait(false);
                 if (updated > 0)
                 {
                     PluginLog.Info($"[EPG] Identidad iptv-org completada en {updated} canal(es)");
@@ -772,7 +772,10 @@ public class EpgFilterService
                     .Select(static s => Providers.ProviderUrl.TryParseChannel(s.Url, out _, out var id) ? id : null)
                     .OfType<string>()
                     .ToList();
-                targets.Add(new EpgTarget(key, channel.Name, string.IsNullOrWhiteSpace(channel.TvgId) ? null : channel.TvgId.Trim(), NormalizeCountry(channel.Country), providerIds));
+                // Sin país, "HGTV" se emparejaba con el de cualquier país: vale también el país de su identidad. El país de salida no
+                // se usa: un canal mexicano visto por un proxy de EE. UU. sigue siendo mexicano.
+                var country = NormalizeCountry(channel.Country) ?? NormalizeCountry(channel.Identity?.Country);
+                targets.Add(new EpgTarget(key, channel.Name, string.IsNullOrWhiteSpace(channel.TvgId) ? null : channel.TvgId.Trim(), country, providerIds));
             }
         }
 

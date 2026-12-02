@@ -63,9 +63,11 @@ public sealed class ChannelIdentityService : IDisposable
             channel.LogoUrl = candidate.LogoUrl;
         }
 
-        if (!fromProvider && string.IsNullOrWhiteSpace(channel.TvgId) && !string.IsNullOrWhiteSpace(candidate.IptvOrgId))
+        // Un candidato de una guía local (Samsung, Plex…) no tiene id de iptv-org: su id de canal es el tvg-id con el que esa guía lo publica.
+        var guideId = candidate.IptvOrgId ?? candidate.TvgId;
+        if (!fromProvider && string.IsNullOrWhiteSpace(channel.TvgId) && !string.IsNullOrWhiteSpace(guideId))
         {
-            channel.TvgId = candidate.IptvOrgId;
+            channel.TvgId = guideId;
         }
 
         if (string.IsNullOrWhiteSpace(channel.Country) && !string.IsNullOrWhiteSpace(candidate.Country))
@@ -172,9 +174,10 @@ public sealed class ChannelIdentityService : IDisposable
     /// Completes the identity, country, guide id and logo of channels that lack them, applying only confident matches.
     /// </summary>
     /// <param name="channels">Channels to enrich; modified in place.</param>
+    /// <param name="guideChannels">Channels of the local guides (Samsung, Plex, Pluto…), used when iptv-org has no confident match.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>How many channels were updated and how many were skipped.</returns>
-    public async Task<(int Updated, int Skipped)> EnrichAsync(IReadOnlyList<ChannelEntry> channels, CancellationToken cancellationToken)
+    internal async Task<(int Updated, int Skipped)> EnrichAsync(IReadOnlyList<ChannelEntry> channels, IReadOnlyList<GuideChannelEntry> guideChannels, CancellationToken cancellationToken)
     {
         var updated = 0;
         var skipped = 0;
@@ -207,8 +210,13 @@ public sealed class ChannelIdentityService : IDisposable
                     && !string.Equals(c.Country, best.Country, StringComparison.OrdinalIgnoreCase));
             if (best is null || ambiguous || best.Score < AutoApplyScore)
             {
-                skipped++;
-                continue;
+                // iptv-org no lo conoce con certeza: si una guía local lo trae con el mismo nombre exacto, ese es (Naturaleza Salvaje de Plex).
+                best = UniqueExactGuideMatch(guideChannels, channel.Name, knownCountry);
+                if (best is null)
+                {
+                    skipped++;
+                    continue;
+                }
             }
 
             Apply(channel, best, overwriteLogo: string.IsNullOrWhiteSpace(channel.LogoUrl), confirmed: false);
@@ -216,5 +224,23 @@ public sealed class ChannelIdentityService : IDisposable
         }
 
         return (updated, skipped);
+    }
+
+    /// <summary>
+    /// The only local-guide channel whose name is exactly the channel's (same words once accents and filler are dropped).
+    /// Several of them (HGTV in four countries' guides) is ambiguous and gives none: guessing would show another country's guide.
+    /// </summary>
+    /// <param name="guideChannels">Channels of the local guides.</param>
+    /// <param name="name">Channel name.</param>
+    /// <param name="country">Known country of the channel, or null.</param>
+    /// <returns>The candidate, or null.</returns>
+    internal static IdentityCandidate? UniqueExactGuideMatch(IReadOnlyList<GuideChannelEntry> guideChannels, string name, string? country)
+    {
+        // Search tops name matches at 0.99, reached only when the words are identical.
+        var exact = GuideChannelCatalog.Search(guideChannels, name, country, null)
+            .Where(static c => c.Score >= 0.99)
+            .DistinctBy(static c => c.TvgId, StringComparer.Ordinal)
+            .ToList();
+        return exact.Count == 1 ? exact[0] : null;
     }
 }

@@ -98,6 +98,59 @@ internal static class AutoGuideRegression
         }
 
         Console.WriteLine("PASS automatic guide: \"No Data\" placeholders never beat or pad real programmes");
+
+        // Samsung TV Plus antepone el país a sus ids; un id de guía cualquiera no se toma por país.
+        foreach (var (id, expected) in new[] { ("IT900003FU", "IT"), ("USBA300040WR", "US"), ("ATBD3700001EH", "AT"), ("US2200005Y2", "US"), ("ESPN2", null), ("FOXSPORTS2", null), ("ESPN.mx", "MX"), ("5efb8c19b2678b000780d032", null) })
+        {
+            if (EpgChannelMatcher.CountryFromId(id) != expected)
+            {
+                throw new InvalidOperationException($"country of guide id {id} should be {expected ?? "none"}");
+            }
+        }
+
+        // Con país (propio o de su identidad), HGTV de EE. UU. no toma la guía de HGTV Italia.
+        var samsung = new List<EpgSourceChannel> { new("IT900003FU", ["HGTV"], EpgChannelMatcher.CountryFromId("IT900003FU")), new("US1000012AB", ["HGTV"], EpgChannelMatcher.CountryFromId("US1000012AB")) };
+        var hgtv = EpgChannelMatcher.Match([new EpgTarget("jtv:hgtv", "HGTV", null, "US")], samsung);
+        if (hgtv.ContainsKey("IT900003FU") || !hgtv.ContainsKey("US1000012AB"))
+        {
+            throw new InvalidOperationException("a US channel took the Italian Samsung guide");
+        }
+
+        // Todas por nombre: manda el orden de las fuentes, no la que trae más horas; el relleno sigue al final.
+        var nameOnly = EpgMerger.Merge([new GuideCandidate("noData", "Relleno", "nombre", false, noData), new GuideCandidate("first", "Configurada", "nombre", false, Hours(24)), new GuideCandidate("foreign", "Otro país", "nombre", false, Hours(160))], now);
+        if (nameOnly.Primary?.SourceId != "first")
+        {
+            throw new InvalidOperationException("among name-only guides the one with more hours beat the higher-priority source");
+        }
+
+        // Reconocimiento automático por guía local: nombre exacto y único (Naturaleza Salvaje de Plex) sí; HGTV en dos países sin país conocido, no.
+        var guides = new List<GuideChannelEntry>
+        {
+            new("Plex", "608049aefa2b8ae93c2c3a63", ["Naturaleza Salvaje"], "https://plex.example/n.png"),
+            new("Plex", "6080ffff", ["Naturaleza Salvaje Kids"], null),
+            new("Samsung", "IT900003FU", ["HGTV"], null),
+            new("Samsung", "US1000012AB", ["HGTV"], null),
+        };
+        var nature = Jellyfin.Plugin.JellyTuner.Services.Identity.ChannelIdentityService.UniqueExactGuideMatch(guides, "Naturaleza Salvaje", null);
+        var channel = new Jellyfin.Plugin.JellyTuner.Models.ChannelEntry { Name = "Naturaleza Salvaje" };
+        if (nature is null)
+        {
+            throw new InvalidOperationException("Naturaleza Salvaje was not recognised from the Plex guide");
+        }
+
+        Jellyfin.Plugin.JellyTuner.Services.Identity.ChannelIdentityService.Apply(channel, nature, overwriteLogo: false, confirmed: false);
+        if (channel.TvgId != "608049aefa2b8ae93c2c3a63" || channel.LogoUrl != "https://plex.example/n.png")
+        {
+            throw new InvalidOperationException("the Plex identity did not give the channel its guide id and logo");
+        }
+
+        if (Jellyfin.Plugin.JellyTuner.Services.Identity.ChannelIdentityService.UniqueExactGuideMatch(guides, "HGTV", null) is not null
+            || Jellyfin.Plugin.JellyTuner.Services.Identity.ChannelIdentityService.UniqueExactGuideMatch(guides, "HGTV", "US")?.TvgId != "US1000012AB")
+        {
+            throw new InvalidOperationException("HGTV: two countries without a known country must stay unassigned, with US it is the US feed");
+        }
+
+        Console.WriteLine("PASS identity: Samsung ids carry their country, name-only guides follow source order, exact unique local-guide names are recognised");
     }
 }
 

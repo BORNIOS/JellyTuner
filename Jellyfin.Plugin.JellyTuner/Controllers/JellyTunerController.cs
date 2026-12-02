@@ -1516,7 +1516,7 @@ public class JellyTunerController : ControllerBase
     public async Task<IActionResult> EnrichIdentities(CancellationToken ct)
     {
         var channels = P.Configuration.Channels;
-        var (updated, skipped) = await P.ChannelIdentity.EnrichAsync(channels, ct).ConfigureAwait(false);
+        var (updated, skipped) = await P.ChannelIdentity.EnrichAsync(channels, P.EpgFilter.LoadGuideChannels(P.Configuration.EpgSources), ct).ConfigureAwait(false);
         if (updated > 0)
         {
             P.SaveConfiguration();
