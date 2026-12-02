@@ -32,6 +32,9 @@ public class JellyTunerController : ControllerBase
 {
     private const string HlsMimeType = "application/vnd.apple.mpegurl";
 
+    // Sin datos del origen durante este tiempo, la descarga de un segmento se da por colgada y se reintenta.
+    private static readonly TimeSpan SegmentStallTimeout = TimeSpan.FromSeconds(6);
+
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool IsHls, DateTimeOffset At)> HlsProbeCache = new(StringComparer.Ordinal);
 
     private static int _probeRunning;
@@ -2157,6 +2160,7 @@ public class JellyTunerController : ControllerBase
         var fetchUrl = upstreamUrl;
         var authHandled = false;
         var remapTried = false;
+        var stallRetried = false;
 
         for (var attempt = 1; attempt <= 4; attempt++)
         {
@@ -2186,8 +2190,39 @@ public class JellyTunerController : ControllerBase
 
             if (response.IsSuccessStatusCode)
             {
-                session.LastSegmentServedAt = DateTimeOffset.UtcNow;
-                return await StreamSegmentToClientAsync(response, ct).ConfigureAwait(false);
+                // Un rango (raro en HLS) o un segmento enorme se transmiten tal cual. El resto se descarga completo antes de enviarlo:
+                // si el origen deja de mandar datos a media descarga, todavía se puede reintentar sin que el cliente lo note. Antes la
+                // copia no tenía límite de tiempo y una descarga colgada dejaba al reproductor sin video, sin reintento ni registro.
+                if (!string.IsNullOrWhiteSpace(Request.Headers["Range"].ToString()) || response.Content.Headers.ContentLength > SegmentCache.MaxSegmentBytes)
+                {
+                    session.LastSegmentServedAt = DateTimeOffset.UtcNow;
+                    return await StreamSegmentToClientAsync(response, ct).ConfigureAwait(false);
+                }
+
+                var contentType = response.Content.Headers.ContentType?.ToString() ?? "video/MP2T";
+                var body = await ReadSegmentBodyAsync(response, ct).ConfigureAwait(false);
+                response.Dispose();
+                if (body is not null)
+                {
+                    session.LastSegmentServedAt = DateTimeOffset.UtcNow;
+                    return await ServeCachedSegmentAsync(new CachedSegment(body, contentType), ct).ConfigureAwait(false);
+                }
+
+                if (ct.IsCancellationRequested)
+                {
+                    return new EmptyResult();
+                }
+
+                RelayMetrics.Count(session.SessionId, "segment.stalled");
+                if (stallRetried)
+                {
+                    PluginLog.Warn($"[SEGMENT] El origen se volvió a colgar al enviar el segmento: {PluginLog.Redact(fetchUrl)}");
+                    return StatusCode(504, "Segment download stalled.");
+                }
+
+                stallRetried = true;
+                PluginLog.Warn($"[SEGMENT] El origen dejó de enviar datos del segmento; se reintenta por otra conexión: {PluginLog.Redact(fetchUrl)}");
+                continue;
             }
 
             var statusCode = response.StatusCode;
@@ -2321,6 +2356,51 @@ public class JellyTunerController : ControllerBase
         Response.ContentLength = segment.Data.Length;
         await Response.Body.WriteAsync(segment.Data, ct).ConfigureAwait(false);
         return new EmptyResult();
+    }
+
+    /// <summary>
+    /// Lee el segmento completo a memoria. Devuelve <c>null</c> si el origen pasa <see cref="SegmentStallTimeout"/> sin mandar datos,
+    /// corta la conexión o entrega menos bytes de los que anunció (así se puede reintentar).
+    /// </summary>
+    /// <param name="response">Respuesta del origen (ya con cabeceras).</param>
+    /// <param name="ct">Cancelación del cliente.</param>
+    /// <returns>Los bytes del segmento, o <c>null</c> si la descarga se colgó o quedó incompleta.</returns>
+    internal static async Task<byte[]?> ReadSegmentBodyAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        var expected = response.Content.Headers.ContentLength;
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
+        {
+            using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var buffer = new MemoryStream(expected is > 0 and <= SegmentCache.MaxSegmentBytes ? (int)expected.Value : 1024 * 1024);
+            var chunk = new byte[81920];
+            while (true)
+            {
+                // El plazo se renueva con cada bloque: una descarga lenta pero constante no se corta; una que se detiene, sí.
+                stall.CancelAfter(SegmentStallTimeout);
+                var read = await stream.ReadAsync(chunk, stall.Token).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                await buffer.WriteAsync(chunk.AsMemory(0, read), ct).ConfigureAwait(false);
+                if (buffer.Length > SegmentCache.MaxSegmentBytes)
+                {
+                    return null;
+                }
+            }
+
+            return expected is null || buffer.Length == expected ? buffer.ToArray() : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     private async Task<IActionResult> StreamSegmentToClientAsync(HttpResponseMessage response, CancellationToken ct)

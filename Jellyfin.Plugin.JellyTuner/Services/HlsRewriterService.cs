@@ -37,6 +37,18 @@ public class HlsRewriterService
     // 500 y Jellyfin caía a transcodificar. 12 s cubre ese arranque y sigue por debajo de la espera de hls.js.
     private static readonly TimeSpan XtreamPlaylistTimeout = TimeSpan.FromSeconds(12);
 
+    // Manejador sin cookies para leer listas, compartido: reutiliza conexiones y no deja que una conexión lenta en abrir se coma
+    // todo el tiempo de la lectura.
+    private static readonly SocketsHttpHandler CleanPlaylistHandler = new()
+    {
+        AllowAutoRedirect = true,
+        MaxAutomaticRedirections = 15,
+        UseCookies = false,
+        ConnectTimeout = TimeSpan.FromSeconds(3),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30)
+    };
+
     // Cuánto se reusa el token del CDN de Xtream antes de emitir otro: en las pruebas vivió ~40 s; a los 25 s queda margen para que
     // no muera entre dos refrescos y nunca haya más de dos tokens vivos.
     private static readonly TimeSpan XtreamTokenReuse = TimeSpan.FromSeconds(25);
@@ -766,20 +778,33 @@ public class HlsRewriterService
 
     private async Task<(string Content, string FinalUrl)> FetchPlaylistWithProxyRotationAsync(string playlistUrl, bool isTokenized, StreamSession? session, CancellationToken cancellationToken)
     {
-        // use a fresh clean HttpClient. Shared cookies from the
-        // IHttpClientFactory accumulate state across sessions and cause 403
-        // from the final tokenized host even when the token is still valid.
-        using var cleanHandler = new SocketsHttpHandler
+        try
         {
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 15,
-            UseCookies = false
-        };
-        using var fallbackClient = new HttpClient(cleanHandler, disposeHandler: false);
+            return await FetchPlaylistOnceAsync(playlistUrl, isTokenized, session, 1, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && IsConnectionFailure(ex))
+        {
+            // Una conexión que no abre a tiempo no es el origen caído: la siguiente suele responder en milisegundos. Sin este
+            // reintento el reproductor recibía la lista de hace 10-16 s y se quedaba sin segmentos nuevos (corte en FAST).
+            RelayMetrics.Count(session?.SessionId ?? string.Empty, "playlist.retryAfterTimeout");
+            PluginLog.Warn($"[HLS] La lista no respondió ({ex.GetType().Name}); se reintenta de inmediato por otra conexión.");
+            return await FetchPlaylistOnceAsync(playlistUrl, isTokenized, session, 2, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    // Tiempo agotado o error de red (sin código HTTP): vale la pena otro intento inmediato. Un 4xx/5xx del origen, no.
+    private static bool IsConnectionFailure(Exception ex)
+        => ex is TaskCanceledException or TimeoutException || (ex is HttpRequestException { StatusCode: null } && ex.InnerException is not null);
+
+    private async Task<(string Content, string FinalUrl)> FetchPlaylistOnceAsync(string playlistUrl, bool isTokenized, StreamSession? session, int attempt, CancellationToken cancellationToken)
+    {
+        // Cliente sin cookies (las del IHttpClientFactory acumulan estado entre sesiones y provocan 403 del host final aunque el
+        // token siga vigente) sobre un manejador compartido: antes se creaba uno por lectura, es decir, DNS + TCP + TLS nuevos
+        // cada 6 s, y la conexión que tardaba en abrir agotaba los 5 s.
+        using var fallbackClient = new HttpClient(CleanPlaylistHandler, disposeHandler: false);
         fallbackClient.Timeout = session is not null && IsXtreamSession(session) ? XtreamPlaylistTimeout : TimeSpan.FromSeconds(5);
         fallbackClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", Plugin.EffectiveUserAgent());
 
-        const int attempt = 1;
         cancellationToken.ThrowIfCancellationRequested();
 
         // Una fuente con salida por país se descarga siempre por un proxy de ese país; si no, los canales
