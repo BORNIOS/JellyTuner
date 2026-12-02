@@ -190,6 +190,12 @@ public sealed class ChannelIdentityService : IDisposable
                 || string.IsNullOrWhiteSpace(channel.LogoUrl)
                 || string.IsNullOrWhiteSpace(channel.TvgId)
                 || string.IsNullOrWhiteSpace(channel.Country);
+            if (channel.Identity?.Confirmed == true && FillConfirmedGuideId(channel, guideChannels))
+            {
+                updated++;
+                continue;
+            }
+
             if (channel.Identity?.Confirmed == true || !incomplete)
             {
                 skipped++;
@@ -212,7 +218,13 @@ public sealed class ChannelIdentityService : IDisposable
             {
                 // iptv-org no lo conoce con certeza: si una guía local lo trae con el mismo nombre exacto, ese es (Naturaleza Salvaje de Plex).
                 best = UniqueExactGuideMatch(guideChannels, channel.Name, knownCountry);
-                if (best is null)
+
+                // Sin país propio, la guía local puede tener solo la versión de otro país (HGTV de Samsung Italia): si iptv-org conoce
+                // ese nombre en un país distinto, no se adivina.
+                var foreign = best?.Country is { } guideCountry
+                    && string.IsNullOrWhiteSpace(knownCountry)
+                    && candidates.Any(c => c.Score >= AutoApplyScore && !string.IsNullOrWhiteSpace(c.Country) && !string.Equals(c.Country, guideCountry, StringComparison.OrdinalIgnoreCase));
+                if (best is null || foreign)
                 {
                     skipped++;
                     continue;
@@ -224,6 +236,33 @@ public sealed class ChannelIdentityService : IDisposable
         }
 
         return (updated, skipped);
+    }
+
+    /// <summary>
+    /// A confirmed identity is never replaced, but a confirmed channel without a guide id ("ViX", confirmed as US) takes the id of
+    /// the only local-guide channel with exactly its name in its country, so its guide stops depending on a name match.
+    /// </summary>
+    /// <param name="channel">Channel with a confirmed identity.</param>
+    /// <param name="guideChannels">Channels of the local guides.</param>
+    /// <returns>Whether the guide id was filled.</returns>
+    internal static bool FillConfirmedGuideId(ChannelEntry channel, IReadOnlyList<GuideChannelEntry> guideChannels)
+    {
+        var country = channel.Identity?.Country ?? channel.Country;
+        if (!string.IsNullOrWhiteSpace(channel.TvgId)
+            || channel.Sources.Any(static s => Providers.ProviderUrl.IsProviderUrl(s.Url))
+            || UniqueExactGuideMatch(guideChannels, channel.Name, country) is not { TvgId: { Length: > 0 } guideId } match
+            || (string.IsNullOrWhiteSpace(country) && match.Country is not null))
+        {
+            return false;
+        }
+
+        channel.TvgId = guideId;
+        if (string.IsNullOrWhiteSpace(channel.LogoUrl) && !string.IsNullOrWhiteSpace(match.LogoUrl))
+        {
+            channel.LogoUrl = match.LogoUrl;
+        }
+
+        return true;
     }
 
     /// <summary>

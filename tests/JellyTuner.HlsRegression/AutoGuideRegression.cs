@@ -150,6 +150,16 @@ internal static class AutoGuideRegression
             throw new InvalidOperationException("HGTV: two countries without a known country must stay unassigned, with US it is the US feed");
         }
 
+        // Identidad confirmada a mano sin tvg-id: no se toca la identidad, pero toma el id de guía exacto y único de su país.
+        var samsungGuides = new List<GuideChannelEntry> { new("Samsung", "US2200005Y2", ["Canal ViX"], "https://samsung.example/vix.png"), new("Samsung", "IT900003FU", ["HGTV"], null) };
+        var vix = new Jellyfin.Plugin.JellyTuner.Models.ChannelEntry { Name = "ViX", Identity = new Jellyfin.Plugin.JellyTuner.Models.ChannelIdentity { Name = "ViX", Country = "US", Confirmed = true } };
+        var confirmedHgtv = new Jellyfin.Plugin.JellyTuner.Models.ChannelEntry { Name = "HGTV", Identity = new Jellyfin.Plugin.JellyTuner.Models.ChannelIdentity { Name = "HGTV", Confirmed = true } };
+        if (!Jellyfin.Plugin.JellyTuner.Services.Identity.ChannelIdentityService.FillConfirmedGuideId(vix, samsungGuides) || vix.TvgId != "US2200005Y2" || vix.Identity.Name != "ViX"
+            || Jellyfin.Plugin.JellyTuner.Services.Identity.ChannelIdentityService.FillConfirmedGuideId(confirmedHgtv, samsungGuides) || confirmedHgtv.TvgId is not null)
+        {
+            throw new InvalidOperationException("a confirmed channel must take its own country's exact guide id and never another country's");
+        }
+
         Console.WriteLine("PASS identity: Samsung ids carry their country, name-only guides follow source order, exact unique local-guide names are recognised");
     }
 }
