@@ -38,6 +38,8 @@ With IPTV every channel is a web address, and those addresses are often troubles
 - 📟 **STBEmu (MAC) portals** as one more Catalog provider.
 - 📺 **New free providers:** Canela TV and The Roku Channel (channels without DRM only).
 - 🏷️ **Dedicated channel types:** Direct, FAST, Extracted (formerly "Tokenized"), Xtream Codes and STBEmu.
+- 📶 **Adaptive quality without transcoding** on FAST channels: the channel opens fast at a light quality and climbs to 720p or 1080p on its own (never 4K). If the network slows down, the player drops quality to keep playing and climbs back once it settles.
+- 🩹 **Sturdier relay:** a segment or playlist that hangs is retried instead of cutting the channel, and ad breaks no longer freeze the picture.
 - 🪪 **More accurate identity:** a channel named like one in your provider guides is recognised automatically, and its country keeps it from taking another country's guide.
 - 🌐 **Fully English panel**, including the server's progress and error messages.
 - ⚡ **Turning a channel on or off** shows up in Live TV instantly.
@@ -221,6 +223,8 @@ No. JellyTuner is a native Live TV provider. The M3U playlist is only for apps t
 <summary><b>Does it transcode or store the video?</b></summary>
 
 No. Segments pass through memory and are not re-encoded. If Jellyfin transcodes a channel, it is usually because the client does not accept the format.
+
+When the provider offers several qualities (FAST channels), the player gets the ones up to 1080p and picks among them based on your connection: it starts with a light one, climbs when it can and drops if the network slows down.
 </details>
 
 <details>

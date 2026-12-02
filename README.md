@@ -38,6 +38,8 @@ En IPTV cada canal es una dirección web, y esas direcciones suelen dar problema
 - 📟 **Portales STBEmu (MAC)** como un proveedor más del Catálogo.
 - 📺 **Nuevos proveedores gratuitos:** Canela TV y The Roku Channel (solo los canales sin DRM).
 - 🏷️ **Tipos de canal propios:** Directo, FAST, Extraído (antes «Tokenizado»), Xtream Codes y STBEmu.
+- 📶 **Calidad adaptativa sin transcodificar** en canales FAST: el canal abre rápido en una calidad ligera y sube solo a 720p o 1080p (nunca 4K). Si la red se pone lenta, el reproductor baja de calidad para no detenerse y vuelve a subir cuando se estabiliza.
+- 🩹 **Relay más resistente:** un segmento o una lista que se cuelga se reintenta en vez de cortar el canal, y las tandas de anuncios ya no congelan la imagen.
 - 🪪 **Identidad más precisa:** un canal con el mismo nombre que uno de tus guías de proveedor se reconoce solo, y su país impide que tome la guía de otro país.
 - 🌐 **Panel en inglés completo**, incluidos los mensajes de progreso y de error del servidor.
 - ⚡ **Encender o apagar un canal** se refleja al instante en Live TV.
@@ -221,6 +223,8 @@ No. JellyTuner es un proveedor nativo de Live TV. La playlist M3U solo es para a
 <summary><b>¿Transcodifica o guarda el video?</b></summary>
 
 No. Los segmentos pasan por memoria y no se re-codifican. Si Jellyfin transcodifica un canal, normalmente es porque el cliente no acepta el formato.
+
+Cuando el proveedor ofrece varias calidades (canales FAST), el reproductor recibe las que llegan hasta 1080p y elige entre ellas según tu conexión: empieza por una ligera, sube cuando puede y baja si la red se pone lenta.
 </details>
 
 <details>
