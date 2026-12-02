@@ -59,6 +59,21 @@ internal static class ProviderRegression
             Check(stream.Url.StartsWith("https://", StringComparison.Ordinal) && !stream.Url.Contains('?', StringComparison.Ordinal) && stream.Token is null, "Tubi: la dirección va sin el token (se abre y redirige a uno nuevo)");
         }
 
+        // ── The Roku Channel ──
+        var rokuChannels = RokuProvider.ParseChannels(Fixture("roku-epg.json"));
+        Check(rokuChannels.Count == 3 && rokuChannels[0].Id == "0c6b16c237195c84a07deb2fe28669d6" && rokuChannels[0].Name == "AZTECA UNO -1 hora" && rokuChannels[0].Number == 121
+              && rokuChannels[0].Logo?.Contains("epgDarkLogo", StringComparison.Ordinal) == true,
+            "Roku: id de estación desde la dirección de su guía, nombre, número y logo oscuro");
+        Check(rokuChannels[0].Group == "Noticias y opinión" && ProviderCategories.Map(rokuChannels[0].Group, rokuChannels[0].Name) == "News",
+            "Roku: solo las categorías temáticas (sin «Canales mexicanos» ni «Entretenimiento») y se reducen a las de Jellyfin");
+        var rokuGuide = RokuProvider.ParseProgrammes(Fixture("roku-schedule.json"), "fdafe5fb37675afe8d8fd2e25ce192e6");
+        Check(rokuGuide.Count == 2 && rokuGuide[0].Start == DateTimeOffset.FromUnixTimeSeconds(1796169600) && rokuGuide[0].Description is not null && rokuGuide[0].Image is not null && rokuGuide[0].SubTitle is null
+              && rokuGuide[1].Title == "La Rosa de Guadalupe" && rokuGuide[1].SubTitle == "Episodio 12",
+            "Roku: guía con serie como título y episodio como subtítulo; un horario imposible se descarta");
+        Check(RokuProvider.ParsePlayback(Fixture("roku-playback-clear.json"))?.StartsWith("https://osm.sr.roku.com/osm/v1/hls/master/", StringComparison.Ordinal) == true
+              && RokuProvider.ParsePlayback(Fixture("roku-playback-drm.json")) is null,
+            "Roku: un canal sin DRM entrega su lista maestra y uno con Widevine se rechaza");
+
         // ── Canela TV ──
         var canelaChannels = CanelaProvider.ParseChannels(Fixture("canela-epg.json"), "mx");
         Check(canelaChannels.Count == 2 && canelaChannels[0].Id == "3052A289-026D-43E2-A4E5-577140AAA872" && canelaChannels[0].Name == "Canela TV" && canelaChannels[0].Country == "MX"
@@ -244,14 +259,14 @@ internal static class ProviderRegression
             Check(tccMatch.TryGetValue("bitMeLatinAmerica.mx", out var bit) && bit.Method == "tvg-id" && tccMatch.TryGetValue("tcc-dsports", out var ds) && ds.Key == "DSports.us", "TCC: bitMe Latin America por id y DSports por nombre");
         }
 
-        Console.WriteLine("PASS: proveedores FAST (Pluto, Plex, Tubi, Runtime, Canela) -> canales, guía XMLTV, direcciones internas e importación.");
+        Console.WriteLine("PASS: proveedores FAST (Pluto, Plex, Tubi, Runtime, Canela, Roku) -> canales, guía XMLTV, direcciones internas e importación.");
     }
 
     /// <summary>Prueba cada proveedor contra su servicio real: catálogo, dirección de reproducción, lista HLS y guía.</summary>
     internal static async Task LiveCheckAsync()
     {
         using var client = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
-        foreach (IChannelProvider provider in new IChannelProvider[] { new CanelaProvider(), new PlutoProvider(), new PlexProvider(), new TubiProvider(), new RuntimeProvider() })
+        foreach (IChannelProvider provider in new IChannelProvider[] { new RokuProvider(), new CanelaProvider(), new PlutoProvider(), new PlexProvider(), new TubiProvider(), new RuntimeProvider() })
         {
             var channels = await provider.ListChannelsAsync(client, CancellationToken.None);
             Check(channels.Count > 0, provider.Name + ": el catálogo no puede venir vacío");

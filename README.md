@@ -37,6 +37,7 @@ Si contratas servicios de TV por internet (IPTV), cada canal es una dirección w
 - 🔐 **Cuentas Xtream Codes** — agrega servidor, usuario y contraseña, recorre su catálogo por categorías e importa solo los canales que quieres. Cada canal visto ocupa **una sola conexión** de la cuenta aunque lo vean varios clientes, y la verificación de salud nunca gasta la última conexión libre.
 - 📟 **STBEmu (portales MAC)** — con la dirección del servidor y la MAC, el portal aparece como un proveedor más, con su enlace por conexión y su latido mientras ves.
 - 🌶️ **Canela TV** — nuevo proveedor del Catálogo: canales en vivo, guía y logos, con el catálogo de tu región (México/LatAm o Estados Unidos).
+- 📺 **The Roku Channel** — nuevo proveedor del Catálogo con guía de 8 días; solo ofrece los canales sin DRM (unos 110 de 160 desde México).
 - 🏷️ **Tipos de canal propios** — Directo, FAST, Extraído (antes «Tokenizado»), Xtream Codes y STBEmu.
 - 🪪 **Identidad más lista** — un canal que se llama exactamente igual que un canal de tus guías de proveedor (Plex, Samsung, Pluto…) se reconoce solo. El país del canal evita tomar la guía de otro país.
 - ⚡ **Encender o apagar un canal** se refleja al instante en Live TV, sin esperar al *Refresh Guide*.
@@ -56,7 +57,7 @@ Si contratas servicios de TV por internet (IPTV), cada canal es una dirección w
 - 🎬 **Enriquecimiento TMDB opcional** — títulos, descripciones y año para los programas de tu guía.
 - 📋 **Playlist M3U para apps externas** (IPTV Smarters, IPVIO, VLC…) siempre por el relay, con botón de copiar.
 - 🧩 **Proxies opcionales** — para proveedores que bloquean tu IP o canales restringidos por país.
-- 📚 **Catálogo de proveedores** — importa canales de Pluto TV, Plex, Tubi, Runtime y Canela TV directo de su API, y de tus cuentas Xtream Codes y STBEmu por categoría; si ya tienes el canal, se añade como respaldo.
+- 📚 **Catálogo de proveedores** — importa canales de Pluto TV, Plex, Tubi, Runtime, Canela TV y The Roku Channel directo de su API, y de tus cuentas Xtream Codes y STBEmu por categoría; si ya tienes el canal, se añade como respaldo.
 - 🌐 **Panel en español e inglés** — sigue el idioma de tu usuario de Jellyfin.
 - 🖥️ **Panel de administración** — tablas con búsqueda y orden (por defecto alfabético), editor por canal, salud, cobertura de la guía, diagnóstico y registro.
 
@@ -116,7 +117,7 @@ Desde **Panel → Plugins → JellyTuner** gestionas todo con pestañas:
 |---|---|
 | **Resumen** | Estado general, **salud de canales** (verificación manual con barra de progreso, incluye los canales apagados; un canal apagado que resulta estar vivo se enciende solo) y *Acceso rápido*: copiar la playlist M3U y la URL de la guía; diagnóstico (sesiones y registro) |
 | **Canales** | Tabla de canales y editor por canal: nombre, tipo, **fuentes de respaldo**, logo, `tvg-id`, país, categoría, User-Agent y cabeceras, identidad y guía propia |
-| **Catálogo** | Canales de **Pluto TV, Plex, Tubi, Runtime y Canela TV** consultados directamente en cada proveedor, y tus cuentas **Xtream Codes** y **STBEmu**, en un acordeón por proveedor para marcar solo los que quieres importar |
+| **Catálogo** | Canales de **Pluto TV, Plex, Tubi, Runtime, Canela TV y The Roku Channel** consultados directamente en cada proveedor, y tus cuentas **Xtream Codes** y **STBEmu**, en un acordeón por proveedor para marcar solo los que quieres importar |
 | **Guía EPG** | Fuentes XMLTV, sincronización con barra de progreso, cobertura por canal y qué fuente fue la principal de cada uno |
 | **Proxies** | Proxies por país, con estado |
 | **Ajustes** | Cómo llegan los canales a Live TV, URL pública, User-Agent, TMDB, guía automática, recetas de guía HTML, zona horaria, tareas programadas y almacenamiento |
@@ -192,7 +193,7 @@ El modo se elige en **Ajustes → Cómo llegan los canales a Live TV**.
 
 ## 📚 Catálogo de proveedores
 
-La pestaña **Catálogo** importa canales gratuitos (Pluto TV, Plex, Tubi, Runtime y Canela TV) **sin intermediarios**: el plugin le pregunta a cada proveedor con la misma API que usa su web, no a listas de terceros.
+La pestaña **Catálogo** importa canales gratuitos (Pluto TV, Plex, Tubi, Runtime, Canela TV y The Roku Channel) **sin intermediarios**: el plugin le pregunta a cada proveedor con la misma API que usa su web, no a listas de terceros.
 
 1. Abre un proveedor del acordeón: se consulta su catálogo (se recuerda 15 minutos).
 2. Marca los canales que quieres. Los que ya importaste salen como *Importado*, y los que coinciden por nombre con uno que ya tienes salen como *Ya tienes uno igual* (muchos canales están en varios proveedores).
@@ -207,6 +208,7 @@ Cómo se reproducen: el canal no guarda una URL con token sino una dirección in
 | **Plex** | Token anónimo de `clients.plex.tv` y `epg.provider.plex.tv` | Por IP (278 canales desde México) |
 | **Tubi** | `tubitv.com/live` y `oz/epg/programming`, sin cuenta | Por IP: desde México son pocos canales; el de EE. UU. es mucho mayor |
 | **Runtime** | API de su web (`api-ott.runtime.tv`) con el token público que la página entrega a cualquier visitante; sin cuenta | ~40 canales lineales de cine, series y aliados; algunos solo en ciertos países |
+| **The Roku Channel** | `app.roku.com/api/v4/epg` (catálogo y guía, 8 días) y la sesión anónima de su web para reproducir; sin cuenta | Por IP: 160 canales desde México, de los que unos 110 van sin DRM. Los cifrados no aparecen (se comprueba cada canal una vez al día) |
 | **Canela TV** | Guía pública de `catalog-service-cdn.cms.api.canela.tv` y la autorización anónima de su web (sin cuenta, sin DRM) | Por IP: 38 canales desde México, 44 desde EE. UU. |
 
 ### Cuentas Xtream Codes y STBEmu
@@ -218,7 +220,7 @@ Con el botón **Agregar proveedor** registras una cuenta **Xtream Codes** (servi
 
 - **Geobloqueo:** el proveedor decide el catálogo por la IP de quien pregunta, es decir, la del servidor. El selector *Consultar los catálogos desde* usa un proxy de salida de otro país (pestaña **Proxies**); los canales importados guardan ese país de salida y se descargan por ese proxy.
 - Las direcciones y APIs de estos servicios no son oficiales ni estables: si un proveedor cambia la suya, ese proveedor deja de funcionar hasta que se actualice el plugin. La verificación de salud lo marca.
-- Los proveedores se añaden como código (una clase por proveedor); aún no están Samsung TV Plus ni LG Channels. Roku y ViX se descartaron: sus streams van cifrados con DRM (Widevine) y no pueden pasar por el relay.
+- Los proveedores se añaden como código (una clase por proveedor); aún no están Samsung TV Plus ni LG Channels. ViX se descartó: sus streams van cifrados con DRM (Widevine) y no pueden pasar por el relay. De Roku solo se ofrecen los canales sin DRM.
 
 ## 🪪 Identidad de los canales (iptv-org)
 

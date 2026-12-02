@@ -33,7 +33,7 @@ internal sealed class ProviderCatalogService
     /// </summary>
     /// <param name="upstream">Da el cliente HTTP directo o con salida por país.</param>
     public ProviderCatalogService(UpstreamClientService upstream)
-        : this(upstream, [new PlutoProvider(), new PlexProvider(), new TubiProvider(), new RuntimeProvider(), new CanelaProvider()])
+        : this(upstream, [new PlutoProvider(), new PlexProvider(), new TubiProvider(), new RuntimeProvider(), new CanelaProvider(), new RokuProvider()])
     {
     }
 

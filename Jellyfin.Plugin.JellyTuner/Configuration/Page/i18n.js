@@ -421,6 +421,8 @@
   "Canales lineales de Runtime (cine y series) y algunos aliados.": "Runtime linear channels (film and series) and some partner channels.",
   "Canales en vivo de Canela TV (novelas, cine y noticias en español).": "Canela TV live channels (Spanish-language telenovelas, films and news).",
   "México/LatAm y Estados Unidos tienen catálogos distintos; la IP decide cuál.": "Mexico/LatAm and the United States have different catalogs; the IP decides which one.",
+  "Canales en vivo de The Roku Channel, sin cuenta.": "The Roku Channel live channels, no account needed.",
+  "Solo se muestran los canales sin DRM; la primera consulta tarda porque se comprueba cada canal.": "Only channels without DRM are shown; the first query is slow because every channel is checked.",
   "El catálogo lo decide la IP del servidor; con un país de salida se ve el de ese país.": "The catalog depends on the server's IP; with an exit country you see that country's catalog.",
   "El idioma del catálogo también depende de la IP.": "The catalog language also depends on the IP.",
   "Desde México son pocos canales; con salida por Estados Unidos aparecen todos.": "From Mexico only a few channels show up; with an exit through the United States you get them all.",
@@ -531,7 +533,8 @@
       plex: ['Canales gratuitos de Plex (token anónimo).', null],
       tubi: ['Canales en vivo de Tubi.', 'Desde México son pocos canales; con salida por Estados Unidos aparecen todos.'],
       runtime: ['Canales lineales de Runtime (cine y series) y algunos aliados.', 'Algunos canales solo están en ciertos países.'],
-      canela: ['Canales en vivo de Canela TV (novelas, cine y noticias en español).', 'México/LatAm y Estados Unidos tienen catálogos distintos; la IP decide cuál.']
+      canela: ['Canales en vivo de Canela TV (novelas, cine y noticias en español).', 'México/LatAm y Estados Unidos tienen catálogos distintos; la IP decide cuál.'],
+      roku: ['Canales en vivo de The Roku Channel, sin cuenta.', 'Solo se muestran los canales sin DRM; la primera consulta tarda porque se comprueba cada canal.']
   };
   // De dónde viene un candidato de identidad: iptv-org o la guía local que lo tenía. El servidor manda el origen sin idioma.
   function jtIdentitySource(raw){

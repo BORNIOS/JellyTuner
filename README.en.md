@@ -37,6 +37,7 @@ If you subscribe to internet TV services (IPTV), every channel is a web address,
 - 🔐 **Xtream Codes accounts** — add server, user and password, browse its catalog by category and import only the channels you want. Each channel being watched uses **a single connection** of the account however many clients watch it, and the health check never spends the last free connection.
 - 📟 **STBEmu (MAC portals)** — with the server address and the MAC, the portal shows up as one more provider, with its per-connection link and its heartbeat while you watch.
 - 🌶️ **Canela TV** — new Catalog provider: live channels, guide and logos, with your region's catalog (Mexico/LatAm or the United States).
+- 📺 **The Roku Channel** — new Catalog provider with an 8-day guide; only channels without DRM are offered (about 110 of 160 from Mexico).
 - 🏷️ **Dedicated channel types** — Direct, FAST, Extracted (formerly "Tokenized"), Xtream Codes and STBEmu.
 - 🪪 **Smarter identity** — a channel named exactly like a channel in one of your provider guides (Plex, Samsung, Pluto…) is recognised on its own. The channel's country keeps it from taking another country's guide.
 - ⚡ **Turning a channel on or off** shows up in Live TV instantly, without waiting for *Refresh Guide*.
@@ -56,7 +57,7 @@ If you subscribe to internet TV services (IPTV), every channel is a web address,
 - 🎬 **Optional TMDB enrichment** — titles, descriptions and year for the programmes in your guide.
 - 📋 **M3U playlist for external apps** (IPTV Smarters, IPVIO, VLC…) always through the relay, with a copy button.
 - 🧩 **Optional proxies** — for providers that block your IP or country-restricted channels.
-- 📚 **Provider catalog** — imports channels from Pluto TV, Plex, Tubi, Runtime and Canela TV straight from their API, and from your Xtream Codes and STBEmu accounts by category; a channel you already have is added as a backup.
+- 📚 **Provider catalog** — imports channels from Pluto TV, Plex, Tubi, Runtime, Canela TV and The Roku Channel straight from their API, and from your Xtream Codes and STBEmu accounts by category; a channel you already have is added as a backup.
 - 🌐 **Spanish and English panel** — follows your Jellyfin user language.
 - 🖥️ **Admin panel** — tables with search and sorting (alphabetical by default), per-channel editor, health, guide coverage, diagnostics and log.
 
@@ -116,7 +117,7 @@ Under **Dashboard → Plugins → JellyTuner** everything is managed with tabs:
 |---|---|
 | **Overview** | General status, **channel health** (manual check with a progress bar, includes switched-off channels; a switched-off channel found alive is turned on automatically) and *Quick access*: copy the M3U playlist and the guide URL; diagnostics (sessions and log) |
 | **Channels** | Channel table and per-channel editor: name, type, **backup sources**, logo, `tvg-id`, country, category, User-Agent and headers, identity and own guide |
-| **Catalog** | **Pluto TV, Plex, Tubi, Runtime and Canela TV** channels queried straight from each provider, plus your **Xtream Codes** and **STBEmu** accounts, in one accordion per provider so you tick only the ones you want to import |
+| **Catalog** | **Pluto TV, Plex, Tubi, Runtime, Canela TV and The Roku Channel** channels queried straight from each provider, plus your **Xtream Codes** and **STBEmu** accounts, in one accordion per provider so you tick only the ones you want to import |
 | **EPG guide** | XMLTV sources, sync with a progress bar, per-channel coverage and which source was each channel's primary |
 | **Proxies** | Proxies by country, with status |
 | **Settings** | How channels reach Live TV, public URL, User-Agent, TMDB, automatic guide, HTML guide recipes, time zone, scheduled tasks and storage |
@@ -192,7 +193,7 @@ The mode is selected in **Settings → How channels reach Live TV**.
 
 ## 📚 Provider catalog
 
-The **Catalog** tab imports free channels (Pluto TV, Plex, Tubi, Runtime and Canela TV) **with no middlemen**: the plugin asks each provider through the same API its website uses, not third-party lists.
+The **Catalog** tab imports free channels (Pluto TV, Plex, Tubi, Runtime, Canela TV and The Roku Channel) **with no middlemen**: the plugin asks each provider through the same API its website uses, not third-party lists.
 
 1. Open a provider in the accordion: its catalog is fetched (remembered for 15 minutes).
 2. Tick the channels you want. Ones you already imported show as *Imported*, and ones whose name matches a channel you already have show as *You already have one like it* (many channels live in several providers).
@@ -207,6 +208,7 @@ How they play: the channel does not store a URL with a token but an internal add
 | **Plex** | Anonymous token from `clients.plex.tv` and `epg.provider.plex.tv` | By IP (278 channels from Mexico) |
 | **Tubi** | `tubitv.com/live` and `oz/epg/programming`, no account | By IP: only a few channels from Mexico; the US one is much larger |
 | **Runtime** | Its website's API (`api-ott.runtime.tv`) with the public token the page gives every visitor; no account | ~40 linear channels of film, series and partners; some only in certain countries |
+| **The Roku Channel** | `app.roku.com/api/v4/epg` (catalog and an 8-day guide) and its website's anonymous session for playback; no account | By IP: 160 channels from Mexico, about 110 of them without DRM. Encrypted ones are hidden (every channel is checked once a day) |
 | **Canela TV** | Public guide from `catalog-service-cdn.cms.api.canela.tv` and its website's anonymous authorization (no account, no DRM) | By IP: 38 channels from Mexico, 44 from the US |
 
 ### Xtream Codes and STBEmu accounts
@@ -218,7 +220,7 @@ With the **Add provider** button you register an **Xtream Codes** account (serve
 
 - **Geoblocking:** the provider picks the catalog by the IP of whoever asks, that is, the server's. The *Query the catalogs from* selector uses an exit proxy of another country (**Proxies** tab); imported channels remember that exit country and download through that proxy.
 - These services' addresses and APIs are neither official nor stable: if a provider changes theirs, that provider stops working until the plugin is updated. The health check flags it.
-- Providers are added as code (one class per provider); Samsung TV Plus and LG Channels are not there yet. Roku and ViX were ruled out: their streams are DRM-encrypted (Widevine) and cannot go through the relay.
+- Providers are added as code (one class per provider); Samsung TV Plus and LG Channels are not there yet. ViX was ruled out: its streams are DRM-encrypted (Widevine) and cannot go through the relay. From Roku only the channels without DRM are offered.
 
 ## 🪪 Channel identity (iptv-org)
 

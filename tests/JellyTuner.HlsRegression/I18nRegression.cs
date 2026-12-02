@@ -35,7 +35,7 @@ internal static class I18nRegression
         Check(ids.Count >= 8 && ids.All(htmlDictionary.ContainsKey), "cada párrafo con formato tiene su traducción");
 
         // El texto de los proveedores del catálogo sale de un solo sitio y lleva la misma estructura.
-        foreach (var provider in new[] { "pluto", "plex", "tubi", "runtime", "canela" })
+        foreach (var provider in new[] { "pluto", "plex", "tubi", "runtime", "canela", "roku" })
         {
             Check(Regex.IsMatch(page, provider + @": \['[^']+', (null|'[^']+')\]", RegexOptions.None, TimeSpan.FromSeconds(1)), "nota del proveedor " + provider + " con el formato único");
         }
