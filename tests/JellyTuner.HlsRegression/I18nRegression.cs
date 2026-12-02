@@ -41,6 +41,127 @@ internal static class I18nRegression
         }
 
         Console.WriteLine($"PASS: i18n de la página ({dictionary.Count} cadenas, {calls.Count} plantillas t(), {ids.Count} párrafos con formato).");
+
+        var serverMessages = CheckServerMessages(page, dictionary);
+        Console.WriteLine($"PASS: i18n de los mensajes del servidor ({serverMessages} frases en español, todas con traducción o marcadas como internas).");
+    }
+
+    // Textos en español del código C# que nunca llegan al panel: datos que se comparan, de guía o de registro. Cada uno con su motivo.
+    private static readonly (string File, string Text)[] InternalSpanish =
+    [
+        ("EpgClassifier.cs", string.Empty), // palabras clave con las que se reconoce el relleno de una guía
+        (string.Empty, "Sin título"), // título de un programa en la guía XMLTV, no del panel
+        ("RokuProvider.cs", "Canales mexicanos"), // nombre de una categoría de Roku que se descarta
+        ("EnrichmentGate.cs", string.Empty), // motivos que solo van al registro
+        ("PlaybackDiagnostics.cs", string.Empty), // registro de diagnóstico
+        ("PlaybackInfoProfileCaptureFilter.cs", string.Empty), // registro de diagnóstico
+        ("EpgFilterService.cs", "corroborados por otra fuente"), // continuación de una línea de registro
+        ("EpgFilterService.cs", "ya completos:"), // continuación de una línea de registro
+        ("EpgFilterService.cs", "[EPG] Enriquecimiento"), // continuación de una línea de registro
+        ("GuideChannelCatalog.cs", "guía "), // origen de un candidato ("guía Plex"): el panel lo traduce con jtIdentitySource
+        ("SourceSyncTask.cs", string.Empty), // nombre en español de la tarea, solo con Jellyfin en español
+        ("ChannelHealthCheckTask.cs", string.Empty), // nombre en español de la tarea, solo con Jellyfin en español
+    ];
+
+    private static readonly Regex SpanishMarker = new(
+        @"[áéíóúñ¿¡]|\b(de|del|la|las|el|los|un|una|con|sin|por|para|se|que|está|hay|ya|canal|canales|fuente|fuentes|guía|cuenta|proveedor|ningún|ninguna)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1));
+
+    private static readonly Regex CSharpLiteral = new(@"(\$?)""((?:[^""\\]|\\.)*)""", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex Hole = new(@"\{[^{}]*\}", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+    // Cada frase en español que el servidor puede mandar al panel tiene traducción: exacta en JT_EN o por una plantilla de JT_EN_RX
+    // (con datos de ejemplo en los huecos). Una frase nueva sin traducción hace fallar esta prueba.
+    private static int CheckServerMessages(string page, Dictionary<string, string> dictionary)
+    {
+        var patterns = ReadPatterns(page);
+        var source = Path.GetFullPath(Path.Combine(PageFolder(), "..", ".."));
+        var missing = new List<string>();
+        var count = 0;
+        foreach (var file in Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
+                     .Where(static f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)))
+        {
+            var name = Path.GetFileName(file);
+            var number = 0;
+            foreach (var line in File.ReadLines(file))
+            {
+                number++;
+                var trimmed = line.TrimStart();
+                if (trimmed.StartsWith("//", StringComparison.Ordinal) || line.Contains("PluginLog.", StringComparison.Ordinal) || line.Contains("_logger.", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (Match literal in CSharpLiteral.Matches(line))
+                {
+                    var text = literal.Groups[2].Value;
+                    if (!text.Contains(' ', StringComparison.Ordinal) || SpanishMarker.Matches(text).Count < (Regex.IsMatch(text, "[áéíóúñ¿¡]", RegexOptions.None, TimeSpan.FromSeconds(1)) ? 1 : 2)
+                        || InternalSpanish.Any(i => (i.File.Length == 0 || name == i.File) && text.Contains(i.Text, StringComparison.Ordinal)))
+                    {
+                        continue;
+                    }
+
+                    count++;
+                    // Los huecos de una cadena interpolada y lo que se concatena detrás reciben un dato de ejemplo.
+                    var sample = literal.Groups[1].Value.Length > 0 ? Hole.Replace(text, "7") : text;
+                    sample = Regex.Replace(sample, @"\{.*$", "7", RegexOptions.None, TimeSpan.FromSeconds(1));
+                    if (sample.EndsWith(' '))
+                    {
+                        sample += "7";
+                    }
+
+                    if (Translate(sample.Trim(), dictionary, patterns) is null)
+                    {
+                        missing.Add($"{name}:{number}: {text}");
+                    }
+                }
+            }
+        }
+
+        Check(count > 50, "se encontraron los mensajes en español del servidor");
+        Check(missing.Count == 0, "mensajes del servidor sin traducción al inglés (añádelos a JT_EN o JT_EN_RX):\n  " + string.Join("\n  ", missing));
+
+        // Un mensaje anidado sale entero en inglés, y lo que no es español (un nombre) se queda igual.
+        Check(Translate("El portal no aceptó la cuenta: La MAC debe tener 12 dígitos hexadecimales (00:1A:79:…).", dictionary, patterns)
+              == "The portal did not accept the account: The MAC must have 12 hexadecimal digits (00:1A:79:…).", "un error anidado se traduce completo");
+        Check(Translate("Pluto TV no respondió: Proveedor desconocido: x", dictionary, patterns) == "Pluto TV did not respond: Unknown provider: x", "la plantilla traduce lo capturado y conserva los nombres");
+        return count;
+    }
+
+    // Igual que jtLookup en i18n.js: frase exacta, o la primera plantilla que coincide entera, traduciendo a su vez lo capturado.
+    private static string? Translate(string text, Dictionary<string, string> dictionary, List<(Regex Pattern, string English)> patterns)
+    {
+        if (dictionary.TryGetValue(text, out var exact))
+        {
+            return exact;
+        }
+
+        foreach (var (pattern, english) in patterns)
+        {
+            var match = pattern.Match(text);
+            if (match.Success)
+            {
+                return Regex.Replace(english, @"\$(\d)", m =>
+                {
+                    var part = match.Groups[int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)].Value;
+                    return part.Length > 0 && part != text && Translate(part, dictionary, patterns) is { } inner ? inner : part;
+                }, RegexOptions.None, TimeSpan.FromSeconds(1));
+            }
+        }
+
+        return null;
+    }
+
+    private static List<(Regex Pattern, string English)> ReadPatterns(string page)
+    {
+        const string Marker = "var JT_EN_RX = ";
+        var start = page.IndexOf(Marker, StringComparison.Ordinal);
+        Check(start >= 0, "se encontró JT_EN_RX");
+        var end = page.IndexOf("];", start, StringComparison.Ordinal);
+        var pairs = JsonSerializer.Deserialize<List<List<string>>>(page[(start + Marker.Length)..(end + 1)])!;
+        Check(pairs.Count > 10 && pairs.All(static p => p.Count == 2), "JT_EN_RX es una lista de pares");
+        return pairs.ConvertAll(static p => (new Regex("^" + p[0] + "$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)), p[1]));
     }
 
     private static Dictionary<string, string> ReadObject(string page, string startMarker, string endMarker)
@@ -61,13 +182,25 @@ internal static class I18nRegression
             RegexOptions.None,
             TimeSpan.FromSeconds(1));
 
-    // La página se escribe en piezas (Configuration/Page); aquí se unen igual que en la compilación.
-    private static string ReadPage()
+    private static string PageFolder()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
             var folder = Path.Combine(dir.FullName, "Jellyfin.Plugin.JellyTuner", "Configuration", "Page");
             if (Directory.Exists(folder))
+            {
+                return folder;
+            }
+        }
+
+        throw new FileNotFoundException("No se encontró Configuration/Page subiendo desde " + AppContext.BaseDirectory);
+    }
+
+    // La página se escribe en piezas (Configuration/Page); aquí se unen igual que en la compilación.
+    private static string ReadPage()
+    {
+        {
+            var folder = PageFolder();
             {
                 var page = File.ReadAllText(Path.Combine(folder, "page.html"));
                 foreach (var piece in new[] { "page.css", "i18n.js", "app.js" })
@@ -81,8 +214,6 @@ internal static class I18nRegression
                 return page;
             }
         }
-
-        throw new FileNotFoundException("No se encontró Configuration/Page subiendo desde " + AppContext.BaseDirectory);
     }
 
     private static void Check(bool condition, string message)

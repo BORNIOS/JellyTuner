@@ -30,7 +30,7 @@
   "Ver sesiones": "View sessions",
   "Ver log": "View log",
   "Cada canal puede tener varias fuentes en orden de failover.": "Each channel can have several sources in failover order.",
-  "Busca en iptv-org la identidad, el país, el tvg-id y el logo de los canales que no los tienen": "Looks up the identity, country, tvg-id and logo in iptv-org for channels that don't have them",
+  "Busca en iptv-org y en tus guías de proveedor la identidad, el país, el tvg-id y el logo de los canales que no los tienen": "Looks up the identity, country, tvg-id and logo in iptv-org and your provider guides for channels that don't have them",
   "Completar identidad y logos": "Complete identity and logos",
   "Descarga un M3U estándar (sin relay) con la URL de cada canal, para respaldo o para usarlo en otro reproductor": "Downloads a standard M3U (no relay) with each channel's URL, for backup or for use in another player",
   "Exportar M3U": "Export M3U",
@@ -334,7 +334,7 @@
   "Sin coincidencias. Puedes escribir el logo a mano.": "No matches. You can enter the logo manually.",
   "coincidencia {0}%": "match {0}%",
   "No se pudo validar la identidad.": "Could not validate the identity.",
-  "Busca en iptv-org los canales sin identidad, país, tvg-id o logo y completa solo lo que falta, con coincidencias exactas. Los canales que ya confirmaste no se tocan.": "Searches iptv-org for channels missing an identity, country, tvg-id or logo and fills in only what is missing, using exact matches. Channels you already confirmed are left untouched.",
+  "Busca en iptv-org y en tus guías de proveedor los canales sin identidad, país, tvg-id o logo y completa solo lo que falta, con coincidencias exactas. Una identidad que confirmaste no se cambia.": "Searches iptv-org and your provider guides for channels missing an identity, country, tvg-id or logo and fills in only what is missing, using exact matches. An identity you confirmed is never changed.",
   "Completar": "Complete",
   "Identidad completada en {0} canal(es); {1} sin coincidencia segura.": "Identity completed for {0} channel(s); {1} without a safe match.",
   "No se pudo completar la identidad.": "Could not complete the identity.",
@@ -449,7 +449,73 @@
   "JellyTuner ya tiene canales: la importación solo se hace en una instalación vacía.": "JellyTuner already has channels: importing only works on an empty installation.",
   "No se pudo importar desde JellyTV. Revisa el log de JellyTuner.": "Could not import from JellyTV. Check the JellyTuner log.",
   "La cuenta Xtream no tiene conexiones libres: no se comprobó, la fuente conserva su estado.": "The Xtream account has no free connections: it was not checked, the source keeps its state.",
-  "Canal guardado. La cuenta Xtream no tiene conexiones libres, así que no se comprobó.": "Channel saved. The Xtream account has no free connections, so it was not checked."
+  "Canal guardado. La cuenta Xtream no tiene conexiones libres, así que no se comprobó.": "Channel saved. The Xtream account has no free connections, so it was not checked.",
+  "Agregar": "Add",
+  "Contraseña *": "Password *",
+  "Dirección del servidor *": "Server address *",
+  "Servidor, usuario y contraseña. También puedes pegar el enlace get.php/player_api en «Servidor» y las credenciales se toman de ahí.": "Server, user and password. You can also paste the get.php/player_api link into «Server» and the credentials are taken from it.",
+  "JellyTuner ya tiene canales; la importación solo se hace en una instalación vacía.": "JellyTuner already has channels; importing only works on an empty installation.",
+  "No se encontraron datos de JellyTV en este servidor.": "No JellyTV data was found on this server.",
+  "No hay fuentes disponibles para este canal.": "This channel has no available sources.",
+  "Canal desconocido.": "Unknown channel.",
+  "Ya hay una medición en curso.": "A measurement is already running.",
+  "GET /JellyTuner/metrics para ver el avance y los resultados.": "GET /JellyTuner/metrics to see the progress and the results.",
+  "No se encontro el log de JellyTuner.": "The JellyTuner log was not found.",
+  "No se pudo leer el log de JellyTuner.": "The JellyTuner log could not be read.",
+  "Faltan la dirección del portal y la MAC.": "The portal address and the MAC are missing.",
+  "Esa cuenta (portal y MAC) ya está agregada.": "That account (portal and MAC) is already added.",
+  "Cuenta desconocida.": "Unknown account.",
+  "Faltan el servidor, el usuario y la contraseña.": "The server, the user and the password are missing.",
+  "Faltan el usuario y la contraseña.": "The user and the password are missing.",
+  "Esa cuenta (servidor y usuario) ya está agregada.": "That account (server and user) is already added.",
+  "Elige una categoría.": "Pick a category.",
+  "Sync EPG iniciado desde cero (cachés limpiadas)": "EPG sync started from scratch (caches cleared)",
+  "Sesión sin URL final resuelta.": "Session without a resolved final URL.",
+  "El master HLS no expone variantes válidas.": "The HLS master playlist exposes no valid variants.",
+  "Preparando fuentes": "Preparing sources",
+  "Sin cambios": "No changes",
+  "No hay canales habilitados — nada contra qué emparejar la guía": "No channels are enabled — nothing to match the guide against",
+  "Descargando guías": "Downloading guides",
+  "Guías de las webs de canal": "Channel website guides",
+  "Fusionando fuentes": "Merging sources",
+  "Enriqueciendo con TMDB": "Enriching with TMDB",
+  "Validando imágenes": "Validating images",
+  "Escribiendo la guía": "Writing the guide",
+  "menos de 1 h": "less than 1 h",
+  "El catálogo de proveedores no está disponible.": "The provider catalog is not available.",
+  "URL vacía": "Empty URL",
+  "No se pudo resolver el token de sesión": "Could not resolve the session token",
+  "El proveedor rechazó la conexión (cuenta Xtream ocupada); no se marca caída.": "The provider refused the connection (Xtream account busy); it is not marked as down.",
+  "Comprobando fuentes": "Checking sources",
+  "No se pudo resolver la URL": "Could not resolve the URL",
+  "Sesion sin URL resuelta": "Session without a resolved URL",
+  "No se encontraron segmentos en la playlist": "No segments were found in the playlist",
+  "No se pudo descargar un segmento valido": "Could not download a valid segment",
+  "No se reconoció ninguna programación en la respuesta.": "No schedule was recognised in the response.",
+  "La web no respondió en 25 s desde este servidor. Puede estar lenta o bloqueando sus peticiones.": "The website did not answer within 25 s from this server. It may be slow or blocking its requests.",
+  "La dirección de la guía no es una URL http(s) válida.": "The guide address is not a valid http(s) URL.",
+  "La dirección del portal no es válida.": "The portal address is not valid.",
+  "La MAC debe tener 12 dígitos hexadecimales (00:1A:79:…).": "The MAC must have 12 hexadecimal digits (00:1A:79:…).",
+  "El portal no aceptó la conexión (handshake).": "The portal did not accept the connection (handshake).",
+  "El portal tiene bloqueada esta MAC.": "The portal has blocked this MAC.",
+  "Respuesta del portal sin datos.": "The portal answered without data.",
+  "Roku no entregó la dirección del canal.": "Roku did not return the channel address.",
+  "Roku cambió su página: no se encontró el token de la sesión.": "Roku changed its page: the session token was not found.",
+  "El proxy responde por TLS. Para comprobar que sale al país correcto, pruébalo con la dirección de un canal.": "The proxy answers over TLS. To check that it exits in the right country, test it with a channel address.",
+  "El proxy acepta conexiones. Para comprobar que sale al país correcto, pruébalo con la dirección de un canal.": "The proxy accepts connections. To check that it exits in the right country, test it with a channel address.",
+  "Canela no entregó el token público de la web.": "Canela did not return the website's public token.",
+  "respuesta inesperada": "unexpected response",
+  "El canal no tiene fuentes habilitadas.": "The channel has no enabled sources.",
+  "Master sin variantes.": "Master playlist without variants.",
+  "La playlist no lista segmentos.": "The playlist lists no segments.",
+  "Pluto no devolvió sessionToken.": "Pluto did not return a sessionToken.",
+  "Pluto no devolvió el servidor de streams.": "Pluto did not return the stream server.",
+  "Runtime cambió su página: no se encontró el token público del reproductor.": "Runtime changed its page: the player's public token was not found.",
+  "La dirección del servidor no es válida.": "The server address is not valid.",
+  "La cuenta no está activa (usuario, contraseña o vencimiento).": "The account is not active (user, password or expiry).",
+  "Plex no devolvió un token anónimo.": "Plex did not return an anonymous token.",
+  "GatoTV (página de canal)": "GatoTV (channel page)",
+  "TV Passport (página de estación)": "TV Passport (station page)"
 };
   var JT_EN_HTML = {
   "m1": "The plugin downloads your XMLTV sources, filters only your channels (by <code>tvg-id<\/code> or, if the source doesn't provide it, by name), enriches them with TMDB and merges a local guide that Jellyfin consumes automatically.",
@@ -473,9 +539,55 @@
       if(!tag){ tag = document.documentElement.lang || (navigator.languages && navigator.languages[0]) || navigator.language || 'es'; }
       return String(tag).toLowerCase().indexOf('es') === 0 ? 'es' : 'en';
   })();
+  // Mensajes del servidor que llevan datos (números, nombres, otro mensaje): la frase entera debe coincidir y lo capturado se
+  // traduce a su vez, así un error anidado ("El portal no aceptó la cuenta: La MAC debe…") sale completo en inglés.
+var JT_EN_RX = [
+  ["(.+) no respondió: (.*)", "$1 did not respond: $2"],
+  ["El portal no aceptó la cuenta: (.*)", "The portal did not accept the account: $1"],
+  ["El servidor no aceptó la cuenta: (.*)", "The server did not accept the account: $1"],
+  ["(\\d+) fuente\\(s\\) · (\\d+) canal\\(es\\) con tvg-id", "$1 source(s) · $2 channel(s) with a tvg-id"],
+  ["(\\d+) vivos · (\\d+) caídos", "$1 alive · $2 down"],
+  ["(.*) — se usa la copia de hace (.+)\\.", "$1 — using the copy from $2 ago."],
+  ["Guía propia · (.+)", "Own guide · $1"],
+  ["Automática · (.+)", "Automatic · $1"],
+  ["(\\d+) canales · (\\d+) programas \\(copia guardada\\)", "$1 channels · $2 programmes (saved copy)"],
+  ["(\\d+) canales · (\\d+) programas · principal en (\\d+)", "$1 channels · $2 programmes · primary for $3"],
+  ["(\\d+) canales · (\\d+) programas · principal en (\\d+) · (\\d+) emparejados por nombre", "$1 channels · $2 programmes · primary for $3 · $4 matched by name"],
+  ["Servidor ocupado \\(HTTP (\\d+)\\); se asume vivo", "Server busy (HTTP $1); assumed alive"],
+  ["Responde 200 pero corta el video \\((\\d+) bytes\\)", "Answers 200 but cuts the video ($1 bytes)"],
+  ["Cuenta Xtream ocupada \\((\\d+)/(\\d+) conexiones\\); no se comprobó\\.", "Xtream account busy ($1/$2 connections); not checked."],
+  ["La respuesta es una página HTML y no hay una receta para (.+)\\. Añade una en Ajustes → Recetas de guías HTML\\.", "The response is an HTML page and there is no recipe for $1. Add one in Settings → HTML guide recipes."],
+  ["Sin respuesta de (.+) \\(tiempo agotado\\)\\.", "No answer from $1 (timed out)."],
+  ["No se pudo conectar con ([^:]+): (.*)", "Could not connect to $1: $2"],
+  ["El portal no entregó la dirección del canal (.+)\\.", "The portal did not return the address of channel $1."],
+  ["Roku cifra el canal (.+) con DRM \\(Widevine\\): no se puede reproducir por el relay\\.", "Roku encrypts channel $1 with DRM (Widevine): it cannot be played through the relay."],
+  ["Roku no ofrece el canal (.+) en este país\\.", "Roku does not offer channel $1 in this country."],
+  ["El proxy conectó, pero el destino respondió HTTP (\\d+): probablemente ese país tampoco tiene acceso\\.", "The proxy connected, but the destination answered HTTP $1: that country probably has no access either."],
+  ["Descargó (\\d+) bytes del canal por este proxy \\(HTTP (\\d+)\\)\\.", "Downloaded $1 bytes of the channel through this proxy (HTTP $2)."],
+  ["El proxy no respondió a tiempo desde este servidor \\((\\d+) s\\)\\.", "The proxy did not answer in time from this server ($1 s)."],
+  ["Canela no publica el canal (.+) en esta región \\((.+)\\)\\.", "Canela does not publish channel $1 in this region ($2)."],
+  ["Canela no devolvió '([^']+)': (.*)\\.", "Canela did not return '$1': $2."],
+  ["Dirección de proveedor no válida: (.*)", "Invalid provider address: $1"],
+  ["Proveedor desconocido: (.*)", "Unknown provider: $1"],
+  ["Runtime no entregó la dirección del canal (.+) \\(¿no está disponible en este país\\?\\)\\.", "Runtime did not return the address of channel $1 (is it unavailable in this country?)."],
+  ["Tubi no ofrece ahora el canal (.+) \\(¿otro país\\?\\)\\.", "Tubi does not offer channel $1 right now (another country?)."],
+  ["No hay un proxy disponible para la salida (.+)\\.", "No proxy is available for the $1 exit."],
+  ["Ningún proxy de la salida (.+) respondió\\.", "No proxy of the $1 exit answered."]
+];
+  var JT_EN_RX_COMPILED = JT_EN_RX.map(function(p){ return [new RegExp('^' + p[0] + '$'), p[1]]; });
   var JT_ATTRS = ['placeholder', 'label', 'title', 'aria-label'];
   function jtNorm(s){ return String(s).replace(/\s+/g, ' ').trim(); }
-  function jtLookup(key){ return (JT_LANG === 'en' && Object.prototype.hasOwnProperty.call(JT_EN, key)) ? JT_EN[key] : null; }
+  function jtLookup(key){
+      if(JT_LANG !== 'en'){ return null; }
+      if(Object.prototype.hasOwnProperty.call(JT_EN, key)){ return JT_EN[key]; }
+      for(var i = 0; i < JT_EN_RX_COMPILED.length; i++){
+          var m = JT_EN_RX_COMPILED[i][0].exec(key);
+          if(m){
+              return JT_EN_RX_COMPILED[i][1].replace(/\$(\d)/g, function(_, n){ var part = m[+n] || ''; var tr = part && part !== key ? jtLookup(part) : null; return tr === null ? part : tr; });
+          }
+      }
+      return null;
+  }
   function t(es){
       var s = jtLookup(es);
       if(s === null){ s = es; }
@@ -524,8 +636,9 @@
   }
   // Mensaje que manda el servidor (en español): se traduce igual que los demás; los que llevan nombre del proveedor tienen plantilla.
   function jtServerMsg(msg){
-      var m = /^(.+) no respondió: ([\s\S]*)$/.exec(msg || '');
-      return m ? t('{0} no respondió: {1}', m[1], m[2]) : t(msg || '');
+      if(!msg){ return msg; }
+      var tr = jtLookup(jtNorm(msg));
+      return tr === null ? msg : tr;
   }
   // Descripción de un proveedor del catálogo: qué es, la regla de la IP (igual para todos) y una nota propia si la tiene.
   var JT_PROVIDER_NOTES = {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 
@@ -18,25 +19,31 @@ public sealed class SourceSyncTask : IScheduledTask
 {
     private readonly ILogger<SourceSyncTask> _logger;
     private readonly ITaskManager _taskManager;
+    private readonly IServerConfigurationManager _serverConfig;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SourceSyncTask"/> class.
     /// </summary>
     /// <param name="logger">Logger instance.</param>
     /// <param name="taskManager">Jellyfin task manager used to queue guide refreshes.</param>
+    /// <param name="serverConfig">Server configuration (its UI language names the task).</param>
     public SourceSyncTask(
         ILogger<SourceSyncTask> logger,
-        ITaskManager taskManager)
+        ITaskManager taskManager,
+        IServerConfigurationManager serverConfig)
     {
         _logger = logger;
         _taskManager = taskManager;
+        _serverConfig = serverConfig;
     }
 
     /// <inheritdoc/>
-    public string Name => "JellyTuner: Sincronizar EPG (guía local)";
+    public string Name => Plugin.IsSpanish(_serverConfig) ? "JellyTuner: Sincronizar EPG" : "JellyTuner: Sync EPG";
 
     /// <inheritdoc/>
-    public string Description => "Descarga fuentes XMLTV, filtra por canales y regenera la guía local (epg.xml) con enriquecimiento TMDB.";
+    public string Description => Plugin.IsSpanish(_serverConfig)
+        ? "Descarga las fuentes de guía, las filtra a tus canales y regenera la guía local (epg.xml)."
+        : "Downloads the guide sources, filters them to your channels and rebuilds the local guide (epg.xml).";
 
     /// <inheritdoc/>
     public string Category => "JellyTuner";

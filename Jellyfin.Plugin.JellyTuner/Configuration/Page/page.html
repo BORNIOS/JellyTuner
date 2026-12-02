@@ -118,7 +118,7 @@
                 <div class="jt-muted jt-small">Cada canal puede tener varias fuentes en orden de failover.</div>
               </div>
               <div class="jt-toolbar" style="margin:0;">
-                <button id="btnEnrichIdentity" is="emby-button" type="button" class="raised emby-button jt-secondary" title="Busca en iptv-org la identidad, el país, el tvg-id y el logo de los canales que no los tienen"><span>Completar identidad y logos</span></button>
+                <button id="btnEnrichIdentity" is="emby-button" type="button" class="raised emby-button jt-secondary" title="Busca en iptv-org y en tus guías de proveedor la identidad, el país, el tvg-id y el logo de los canales que no los tienen"><span>Completar identidad y logos</span></button>
                 <button id="btnExportM3u" is="emby-button" type="button" class="raised emby-button jt-secondary" title="Descarga un M3U estándar (sin relay) con la URL de cada canal, para respaldo o para usarlo en otro reproductor"><span>Exportar M3U</span></button>
                 <button id="btnImportM3u" is="emby-button" type="button" class="raised emby-button jt-secondary" title="Agrega canales desde un M3U estándar: tvg-id, tvg-name, tvg-logo y group-title"><span>Importar M3U</span></button>
                 <input id="m3uImportFile" type="file" accept=".m3u,.m3u8,text/plain" style="display:none;"/>
@@ -323,7 +323,7 @@
             <div class="jt-checks">
               <div class="checkboxContainer"><input id="AutoRefreshGuideOnChange" name="AutoRefreshGuideOnChange" type="checkbox"/><label class="checkboxLabel emby-checkbox-label" for="AutoRefreshGuideOnChange">Refrescar la guía de Jellyfin al cambiar canales/EPG</label></div>
             </div>
-            <p class="jt-small jt-muted" style="margin:.4em 0 0;" data-i18n="m5">Tareas en <b>Dashboard → Tareas programadas</b>: <b>JellyTuner: Health Check de Canales</b> y <b>JellyTuner: Sincronizar EPG</b>. Cada una dispara el “Refresh Guide” de Jellyfin cuando produce cambios y el checkbox está activo.</p>
+            <p class="jt-small jt-muted" style="margin:.4em 0 0;" data-i18n="m5">Tareas en <b>Panel → Tareas programadas</b>: <b>JellyTuner: Comprobar canales</b> y <b>JellyTuner: Sincronizar EPG</b>. Cada una dispara el “Refresh Guide” de Jellyfin cuando produce cambios y el checkbox está activo.</p>
           </div>
 
           <div class="jt-card">

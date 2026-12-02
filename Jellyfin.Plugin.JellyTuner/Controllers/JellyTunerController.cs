@@ -1044,7 +1044,7 @@ public class JellyTunerController : ControllerBase
     public IActionResult GetSessions()
     {
         var sb = new StringBuilder();
-        sb.AppendLine(CultureInfo.InvariantCulture, $"=== JellyTuner Sessions @ {DateTimeOffset.Now:O} (cache de segmentos: {SegmentCache.GlobalBytes / 1024 / 1024} MB de {SegmentCache.GlobalMaxBytes / 1024 / 1024} MB) ===");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"=== JellyTuner Sessions @ {DateTimeOffset.Now:O} (segment cache: {SegmentCache.GlobalBytes / 1024 / 1024} MB of {SegmentCache.GlobalMaxBytes / 1024 / 1024} MB) ===");
         var sessions = Plugin.Instance?.SessionManager?.GetAllSessions() ?? Array.Empty<StreamSession>();
         if (sessions.Length == 0)
         {

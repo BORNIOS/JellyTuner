@@ -239,8 +239,9 @@ internal sealed class CanelaProvider : IChannelProvider
     private static string DataField(string json, string name)
     {
         using var document = JsonDocument.Parse(json);
+        var why = ProviderJson.Str(ProviderJson.Obj(document.RootElement, "header"), "message") ?? "respuesta inesperada";
         return ProviderJson.Str(ProviderJson.Obj(document.RootElement, "data"), name)
-            ?? throw new InvalidOperationException($"Canela no devolvió '{name}': {ProviderJson.Str(ProviderJson.Obj(document.RootElement, "header"), "message") ?? "respuesta inesperada"}.");
+            ?? throw new InvalidOperationException($"Canela no devolvió '{name}': {why}.");
     }
 
     private static string Query(string region) => $"reg={Uri.EscapeDataString(region)}&acl=en&dt=web&ipr=true&client={ClientId}&pf=main";

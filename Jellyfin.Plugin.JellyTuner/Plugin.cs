@@ -354,6 +354,14 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     }
 
     /// <summary>
+    /// Whether the server's UI language is Spanish: names shown in Jellyfin's own dashboard (scheduled tasks) follow it, in English otherwise.
+    /// </summary>
+    /// <param name="serverConfig">Server configuration.</param>
+    /// <returns><c>true</c> for a Spanish server.</returns>
+    public static bool IsSpanish(MediaBrowser.Controller.Configuration.IServerConfigurationManager serverConfig)
+        => serverConfig?.Configuration?.UICulture?.StartsWith("es", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
     /// User-Agent efectivo del plugin: el de Configuration si está definido, si no el default.
     /// Siempre saneado (sin CR/LF ni controles) para no romper cabeceras HTTP.
     /// </summary>

@@ -288,7 +288,7 @@
                       wrap.style.display = 'none';
                   }
                   var when = p.finishedAt ? new Date(p.finishedAt).toLocaleString() : '';
-                  txt.textContent = p.finishedAt ? (o.fresh ? t('Terminada ({0}): {1}.', when, p.summary || t('sin datos')) : t('Última ejecución ({0}): {1}.', when, p.summary || t('sin datos'))) : '';
+                  txt.textContent = p.finishedAt ? (o.fresh ? t('Terminada ({0}): {1}.', when, jtServerMsg(p.summary) || t('sin datos')) : t('Última ejecución ({0}): {1}.', when, jtServerMsg(p.summary) || t('sin datos'))) : '';
                   if(o.fresh && o.done){ o.done(p); }
               }, finish);
           };
@@ -308,7 +308,7 @@
           var self = this;
           this.trackProgress({
               url: 'JellyTuner/epg/sync/status', box: 'epgProgress', bar: 'epgProgressBar', text: 'epgProgressText', fresh: fresh !== false,
-              label: function(p, pct){ return (p.total ? t('Paso {0} de {1} ({2} %) · ', Math.min(p.done + 1, p.total), p.total, pct) : '') + p.phase + (p.detail ? ': ' + p.detail : '…'); },
+              label: function(p, pct){ return (p.total ? t('Paso {0} de {1} ({2} %) · ', Math.min(p.done + 1, p.total), p.total, pct) : '') + jtServerMsg(p.phase) + (p.detail ? ': ' + jtServerMsg(p.detail) : '…'); },
               done: function(){ self.reloadConfig(function(){ self.loadEpgCoverage(); }); }
           });
       },
@@ -850,7 +850,7 @@
       },
       enrichIdentities: function(){
           var self = this;
-          self.confirm('Completar identidad y logos', 'Busca en iptv-org los canales sin identidad, país, tvg-id o logo y completa solo lo que falta, con coincidencias exactas. Los canales que ya confirmaste no se tocan.', function(){
+          self.confirm('Completar identidad y logos', 'Busca en iptv-org y en tus guías de proveedor los canales sin identidad, país, tvg-id o logo y completa solo lo que falta, con coincidencias exactas. Una identidad que confirmaste no se cambia.', function(){
               Dashboard.showLoadingMsg();
               ApiClient.ajax({ type:'POST', url:'/JellyTuner/identity/enrich', dataType:'json' }).then(function(r){
                   Dashboard.hideLoadingMsg();
@@ -951,7 +951,7 @@
               : s.IsAlive === false ? '<span class="jt-badge jt-badge-red">Caída</span>'
               : '<span class="jt-badge jt-badge-gray">Sin comprobar</span>';
           var when = s.LastCheckedAt ? ' <span class="jt-muted">'+new Date(s.LastCheckedAt).toLocaleString()+'</span>' : '';
-          var err = (s.IsAlive === false && s.LastError) ? ' <span style="color:var(--jt-bad);">'+this.esc(s.LastError)+'</span>' : '';
+          var err = (s.IsAlive === false && s.LastError) ? ' <span style="color:var(--jt-bad);">'+this.esc(jtServerMsg(s.LastError))+'</span>' : '';
           return badge+when+err;
       },
       checkSourceNow: function(i){
@@ -1151,7 +1151,7 @@
           return ApiClient.ajax({ type:'POST', url:'/JellyTuner/proxies/test', contentType:'application/json', dataType:'json',
               data: JSON.stringify({ host:p.Host, port:p.Port, useHttps:!!p.UseHttps, username:p.Username||null, password:p.Password||null, url:url||null }) })
               .then(function(r){
-                  outEl.textContent = (r.Ok ? '✓ ' : '✗ ') + r.Message + ' (' + r.Milliseconds + ' ms)';
+                  outEl.textContent = (r.Ok ? '✓ ' : '✗ ') + jtServerMsg(r.Message) + ' (' + r.Milliseconds + ' ms)';
                   outEl.style.color = r.Ok ? 'var(--jt-good)' : 'var(--jt-bad)';
                   return r;
               }, function(e){
@@ -1291,8 +1291,8 @@
           } else {
               epg.forEach(function(s){
                   var state = s.IsEnabled ? '<span class="jt-badge jt-badge-green">ON</span>' : '<span class="jt-badge jt-badge-gray">OFF</span>';
-                  var sum = s.LastSyncSummary ? '<div class="jt-small jt-muted" style="margin-top:2px;">'+JellyTuner.esc(s.LastSyncSummary)+'</div>' : '';
-                  var err = s.LastSyncError ? '<div class="jt-small" style="color:var(--jt-bad);margin-top:2px;">'+t('Error: {0}', JellyTuner.esc(s.LastSyncError))+'</div>' : '';
+                  var sum = s.LastSyncSummary ? '<div class="jt-small jt-muted" style="margin-top:2px;">'+JellyTuner.esc(jtServerMsg(s.LastSyncSummary))+'</div>' : '';
+                  var err = s.LastSyncError ? '<div class="jt-small" style="color:var(--jt-bad);margin-top:2px;">'+t('Error: {0}', JellyTuner.esc(jtServerMsg(s.LastSyncError)))+'</div>' : '';
                   h += '<div class="jt-list-row">';
                   h += '<div style="min-width:0;"><strong>'+JellyTuner.esc(s.Name)+'</strong> <span class="jt-muted jt-small">'+JellyTuner.esc(s.Url||'')+'</span>';
                   h += '<div style="margin-top:3px;">'+state+'</div>'+sum+err;
@@ -1357,7 +1357,7 @@
           if(!url){ JellyTuner.notify('Escribe primero la dirección de la guía.','warn'); return; }
           out.textContent = 'Comprobando\u2026 (puede tardar unos segundos)';
           ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('JellyTuner/epg/test-guide'), data: JSON.stringify({ url: url, name: document.getElementById('chName').value.trim() }), contentType: 'application/json', dataType: 'json' }).then(function(r){
-              if(r.error){ out.innerHTML = '<span style="color:var(--jt-bad)">' + JellyTuner.esc(r.error) + '</span>' + (r.format && r.format !== '\u2014' ? ' <span class="jt-muted">(' + JellyTuner.esc(r.format) + ')</span>' : ''); return; }
+              if(r.error){ out.innerHTML = '<span style="color:var(--jt-bad)">' + JellyTuner.esc(jtServerMsg(r.error)) + '</span>' + (r.format && r.format !== '\u2014' ? ' <span class="jt-muted">(' + JellyTuner.esc(r.format) + ')</span>' : ''); return; }
               var rows = (r.items || []).map(function(i){ return '<tr><td>' + new Date(i.start).toLocaleString() + '</td><td>' + JellyTuner.esc(i.title) + '</td></tr>'; }).join('');
               out.innerHTML = '<span style="color:var(--jt-good)">' + t('\u2713 {0} programas reconocidos', r.count) + '</span> <span class="jt-muted">\u00B7 ' + JellyTuner.esc(r.format) + '</span><table class="jt-table" style="min-width:0;margin-top:6px"><tbody>' + rows + '</tbody></table>';
           }, function(e){

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.JellyTuner.Controllers;
 using Jellyfin.Plugin.JellyTuner.Services;
+using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 
@@ -20,25 +21,31 @@ public class ChannelHealthCheckTask : IScheduledTask
 {
     private readonly ILogger<ChannelHealthCheckTask> _logger;
     private readonly ITaskManager _taskManager;
+    private readonly IServerConfigurationManager _serverConfig;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ChannelHealthCheckTask"/> class.
     /// </summary>
     /// <param name="logger">Logger instance.</param>
     /// <param name="taskManager">Jellyfin task manager used to queue guide refreshes.</param>
+    /// <param name="serverConfig">Server configuration (its UI language names the task).</param>
     public ChannelHealthCheckTask(
         ILogger<ChannelHealthCheckTask> logger,
-        ITaskManager taskManager)
+        ITaskManager taskManager,
+        IServerConfigurationManager serverConfig)
     {
         _logger = logger;
         _taskManager = taskManager;
+        _serverConfig = serverConfig;
     }
 
     /// <inheritdoc/>
-    public string Name => "JellyTuner: Health Check de Canales";
+    public string Name => Plugin.IsSpanish(_serverConfig) ? "JellyTuner: Comprobar canales" : "JellyTuner: Channel Health Check";
 
     /// <inheritdoc/>
-    public string Description => "Verifica que todos los canales configurados estén vivos descargando datos reales de stream.";
+    public string Description => Plugin.IsSpanish(_serverConfig)
+        ? "Comprueba que cada fuente de canal está viva descargando video real."
+        : "Checks that every channel source is alive by downloading real video.";
 
     /// <inheritdoc/>
     public string Category => "JellyTuner";
