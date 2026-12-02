@@ -1405,10 +1405,16 @@ public class JellyTunerController : ControllerBase
                 // Lo que no se pudo probar antes (sin servicio de salud) se comprueba ya, no en la siguiente pasada programada.
                 CheckNeverCheckedInBackground("post-import");
 
-                // Los canales importados traen su guía del catálogo: se sincroniza ya, sin esperar a la próxima ronda.
+                // Los canales importados traen su guía del catálogo: se sincroniza ya, sin esperar a la próxima ronda. Si hay una
+                // sincronización en curso, esa armó su lista de fuentes antes de que existiera esta guía y la dejaría fuera (pasó en
+                // producción con Roku): se encola otra para cuando termine.
                 if (!P.EpgFilter.IsRunning)
                 {
                     _ = StartEpgSync();
+                }
+                else
+                {
+                    _ = Task.Run(SyncAfterRunningAsync, CancellationToken.None);
                 }
             }
 
@@ -1897,6 +1903,22 @@ public class JellyTunerController : ControllerBase
             withoutGuide = rows.Count(static r => r.state == "none"),
             channels = rows,
         });
+    }
+
+    // Espera a que termine la sincronización en curso (como mucho 30 min) y lanza otra que ya incluye las fuentes nuevas.
+    private async Task SyncAfterRunningAsync()
+    {
+        PluginLog.Info("[EPG] Hay una sincronización en curso: la guía recién añadida se sincroniza cuando termine.");
+        var deadline = DateTimeOffset.UtcNow.AddMinutes(30);
+        while (P.EpgFilter.IsRunning && DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+
+        if (!P.EpgFilter.IsRunning)
+        {
+            StartEpgSync();
+        }
     }
 
     /// <summary>Lanza en segundo plano la sincronización local de la guía (fuentes → filtro → TMDB → disco).</summary>

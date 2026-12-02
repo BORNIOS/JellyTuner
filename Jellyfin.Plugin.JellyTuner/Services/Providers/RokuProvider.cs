@@ -36,7 +36,9 @@ internal sealed class RokuProvider : IChannelProvider
     private static readonly Regex Csrf = new("csrf:\\s*\"([^\"]+)\"", RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     private static readonly Regex StationId = new("[?&]tpl_stationId=([0-9a-fA-F]+)", RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
-    private readonly ConcurrentDictionary<string, (bool Drm, DateTimeOffset At)> _drm = new(StringComparer.Ordinal);
+    // Canales que no se pueden ver por el relay: con DRM, o que Roku no tiene como contenido (accesos a otras apps como «HBO Max»
+    // o «Apple TV», números 3000+ de su guía, que responden 404). Se ocultan del catálogo y se vuelven a comprobar a diario.
+    private readonly ConcurrentDictionary<string, (bool Hidden, DateTimeOffset At)> _hidden = new(StringComparer.Ordinal);
 
     /// <inheritdoc/>
     public string Id => "roku";
@@ -49,7 +51,7 @@ internal sealed class RokuProvider : IChannelProvider
     {
         var json = await ProviderHttp.GetAsync(client, Site + "/api/v4/epg", null, cancellationToken).ConfigureAwait(false);
         var channels = ParseChannels(json);
-        var pending = channels.Where(c => !_drm.TryGetValue(c.Id, out var known) || DateTimeOffset.UtcNow - known.At > DrmCheckLifetime).ToList();
+        var pending = channels.Where(c => !_hidden.TryGetValue(c.Id, out var known) || DateTimeOffset.UtcNow - known.At > DrmCheckLifetime).ToList();
         if (pending.Count > 0)
         {
             var session = await SessionAsync(client, pending[0].Id, cancellationToken).ConfigureAwait(false);
@@ -60,6 +62,10 @@ internal sealed class RokuProvider : IChannelProvider
                 try
                 {
                     await PlaybackAsync(client, session, channel.Id, cancellationToken).ConfigureAwait(false);
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    _hidden[channel.Id] = (true, DateTimeOffset.UtcNow);
                 }
                 catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
                 {
@@ -72,15 +78,29 @@ internal sealed class RokuProvider : IChannelProvider
             })).ConfigureAwait(false);
         }
 
-        return channels.Where(c => !(_drm.TryGetValue(c.Id, out var known) && known.Drm)).ToList();
+        return channels.Where(c => !(_hidden.TryGetValue(c.Id, out var known) && known.Hidden)).ToList();
     }
 
     /// <inheritdoc/>
     public async Task<ProviderStream> ResolveStreamAsync(string channelId, HttpClient client, CancellationToken cancellationToken)
     {
         var session = await SessionAsync(client, channelId, cancellationToken).ConfigureAwait(false);
-        var url = await PlaybackAsync(client, session, channelId, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Roku cifra el canal {channelId} con DRM (Widevine): no se puede reproducir por el relay.");
+        string? url;
+        try
+        {
+            url = await PlaybackAsync(client, session, channelId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            _hidden[channelId] = (true, DateTimeOffset.UtcNow);
+            throw new InvalidOperationException($"Roku no tiene {channelId} como canal en vivo: es un acceso a otra app o suscripción.", ex);
+        }
+
+        if (url is null)
+        {
+            throw new InvalidOperationException($"Roku cifra el canal {channelId} con DRM (Widevine): no se puede reproducir por el relay.");
+        }
+
         return new ProviderStream(url, null, DateTimeOffset.UtcNow + StreamLifetime);
     }
 
@@ -257,7 +277,7 @@ internal sealed class RokuProvider : IChannelProvider
 
         var body = JsonSerializer.Serialize(new { rokuId = stationId, playId, mediaFormat = "m3u", drmType = "widevine", quality = "fhd", bifUrl = (string?)null, adPolicyId = string.Empty, providerId = "rokuavod" });
         var url = ParsePlayback(await ProviderHttp.PostAsync(client, Site + "/api/v3/playback", body, "application/json", session, cancellationToken).ConfigureAwait(false));
-        _drm[stationId] = (url is null, DateTimeOffset.UtcNow);
+        _hidden[stationId] = (url is null, DateTimeOffset.UtcNow);
         return url;
     }
 }

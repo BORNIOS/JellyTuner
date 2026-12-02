@@ -61,7 +61,7 @@ internal static class GuideChannelCatalog
         var result = new List<IdentityCandidate>();
         foreach (var entry in entries)
         {
-            var entryCountry = EpgChannelMatcher.CountryFromId(entry.Id);
+            var entryCountry = EpgChannelMatcher.GuideCountryFromId(entry.Id);
             if (code is not null && entryCountry is not null && !string.Equals(entryCountry, code, StringComparison.OrdinalIgnoreCase))
             {
                 continue;

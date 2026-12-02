@@ -102,14 +102,20 @@ internal static class AutoGuideRegression
         // Samsung TV Plus antepone el país a sus ids; un id de guía cualquiera no se toma por país.
         foreach (var (id, expected) in new[] { ("IT900003FU", "IT"), ("USBA300040WR", "US"), ("ATBD3700001EH", "AT"), ("US2200005Y2", "US"), ("ESPN2", null), ("FOXSPORTS2", null), ("ESPN.mx", "MX"), ("5efb8c19b2678b000780d032", null) })
         {
-            if (EpgChannelMatcher.CountryFromId(id) != expected)
+            if (EpgChannelMatcher.GuideCountryFromId(id) != expected)
             {
                 throw new InvalidOperationException($"country of guide id {id} should be {expected ?? "none"}");
             }
         }
 
+        // Ese país describe la guía, no al canal: un canal con el id de Samsung India (That's Rock) no se vuelve de la India.
+        if (EpgChannelMatcher.CountryFromId("IN800003JE") is not null || EpgChannelMatcher.CountryFromId("ESPN.mx") != "MX")
+        {
+            throw new InvalidOperationException("a Samsung guide id must not give its country to the user's channel");
+        }
+
         // Con país (propio o de su identidad), HGTV de EE. UU. no toma la guía de HGTV Italia.
-        var samsung = new List<EpgSourceChannel> { new("IT900003FU", ["HGTV"], EpgChannelMatcher.CountryFromId("IT900003FU")), new("US1000012AB", ["HGTV"], EpgChannelMatcher.CountryFromId("US1000012AB")) };
+        var samsung = new List<EpgSourceChannel> { new("IT900003FU", ["HGTV"], EpgChannelMatcher.GuideCountryFromId("IT900003FU")), new("US1000012AB", ["HGTV"], EpgChannelMatcher.GuideCountryFromId("US1000012AB")) };
         var hgtv = EpgChannelMatcher.Match([new EpgTarget("jtv:hgtv", "HGTV", null, "US")], samsung);
         if (hgtv.ContainsKey("IT900003FU") || !hgtv.ContainsKey("US1000012AB"))
         {

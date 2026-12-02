@@ -51,13 +51,22 @@ internal static class EpgChannelMatcher
         var dot = xmltvId.LastIndexOf('.');
         if (dot <= 0 || xmltvId.Length - dot - 1 != 2)
         {
-            // Samsung TV Plus antepone el país a su id ("IT900003FU", "USBA300040WR"): sin él, "HGTV" de Italia valía para cualquier país.
-            return SamsungId.IsMatch(xmltvId) && KnownCountries.Contains(xmltvId[..2]) ? xmltvId[..2] : null;
+            return null;
         }
 
         var suffix = xmltvId[(dot + 1)..];
         return KnownCountries.Contains(suffix) ? suffix.ToUpperInvariant() : null;
     }
+
+    /// <summary>
+    /// País de un canal DE UNA GUÍA: el sufijo de su id o, en Samsung TV Plus, el país que antepone ("IT900003FU" es la guía de
+    /// Italia). Sirve para no emparejar con la guía de otro país, pero nunca se le asigna a un canal del usuario: That's Rock usa el
+    /// id del feed de India de Samsung y no por eso es un canal de la India.
+    /// </summary>
+    /// <param name="xmltvId">Id del canal en la guía.</param>
+    /// <returns>Código de país en mayúsculas, o null.</returns>
+    internal static string? GuideCountryFromId(string xmltvId)
+        => CountryFromId(xmltvId) ?? (SamsungId.IsMatch(xmltvId) && KnownCountries.Contains(xmltvId[..2]) ? xmltvId[..2] : null);
 
     /// <summary>
     /// País que iptv-epg.org antepone al nombre ("AT - Cartoonito" es Austria).

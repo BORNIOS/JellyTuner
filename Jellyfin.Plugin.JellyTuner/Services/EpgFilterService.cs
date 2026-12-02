@@ -1126,7 +1126,7 @@ public class EpgFilterService
 
                 if (id.Length > 0)
                 {
-                    list.Add(new EpgSourceChannel(id, names, EpgChannelMatcher.CountryFromId(id), logo));
+                    list.Add(new EpgSourceChannel(id, names, EpgChannelMatcher.GuideCountryFromId(id), logo));
                 }
             }
 

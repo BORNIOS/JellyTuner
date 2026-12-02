@@ -562,6 +562,7 @@ var JT_EN_RX = [
   ["El portal no entregó la dirección del canal (.+)\\.", "The portal did not return the address of channel $1."],
   ["Roku cifra el canal (.+) con DRM \\(Widevine\\): no se puede reproducir por el relay\\.", "Roku encrypts channel $1 with DRM (Widevine): it cannot be played through the relay."],
   ["Roku no ofrece el canal (.+) en este país\\.", "Roku does not offer channel $1 in this country."],
+  ["Roku no tiene (.+) como canal en vivo: es un acceso a otra app o suscripción\\.", "Roku has no live channel $1: it is a shortcut to another app or subscription."],
   ["El proxy conectó, pero el destino respondió HTTP (\\d+): probablemente ese país tampoco tiene acceso\\.", "The proxy connected, but the destination answered HTTP $1: that country probably has no access either."],
   ["Descargó (\\d+) bytes del canal por este proxy \\(HTTP (\\d+)\\)\\.", "Downloaded $1 bytes of the channel through this proxy (HTTP $2)."],
   ["El proxy no respondió a tiempo desde este servidor \\((\\d+) s\\)\\.", "The proxy did not answer in time from this server ($1 s)."],
