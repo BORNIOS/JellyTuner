@@ -1084,7 +1084,8 @@ public class HlsRewriterService
         using var reader = new StringReader(content);
 
         var addedLiveStart = false;
-        var trimmed = TryGetTrimInfo(content, out var firstKept);
+        var trimmed = TryGetTrimInfo(content, out var firstKept, out var droppedDiscontinuities);
+        var hasDiscontinuitySequence = content.Contains("#EXT-X-DISCONTINUITY-SEQUENCE:", StringComparison.OrdinalIgnoreCase);
         var uriIndex = 0;
 
         // #EXT-X-START es una etiqueta de playlist de medios. Un master reducido (demuxado de
@@ -1149,6 +1150,24 @@ public class HlsRewriterService
                     line = long.TryParse(value, out var sequence)
                         ? $"#EXT-X-MEDIA-SEQUENCE:{sequence + firstKept}"
                         : line;
+
+                    // Sin cabecera de discontinuidades el contador empieza en 0: si se recortó alguna, hay que declararlo.
+                    if (droppedDiscontinuities > 0 && !hasDiscontinuitySequence)
+                    {
+                        sb.AppendLine(line);
+                        line = "#EXT-X-DISCONTINUITY-SEQUENCE:0";
+                    }
+                }
+
+                // Las discontinuidades de los segmentos recortados se suman al contador. Sin esto, cuando un cambio de contenido
+                // (entrada o salida de un anuncio) quedaba en la parte recortada el contador retrocedía, el reproductor asignaba los
+                // segmentos siguientes a la línea de tiempo anterior y la imagen se detenía mientras seguía descargando (Latinus, Roku).
+                if (trimmed && droppedDiscontinuities > 0 && line.StartsWith("#EXT-X-DISCONTINUITY-SEQUENCE:", StringComparison.OrdinalIgnoreCase))
+                {
+                    var value = line["#EXT-X-DISCONTINUITY-SEQUENCE:".Length..].Trim();
+                    line = long.TryParse(value, out var discontinuity)
+                        ? $"#EXT-X-DISCONTINUITY-SEQUENCE:{discontinuity + droppedDiscontinuities}"
+                        : line;
                 }
 
                 // Las cabeceras y las claves se conservan siempre; las etiquetas de segmentos
@@ -1205,10 +1224,12 @@ public class HlsRewriterService
     /// </summary>
     /// <param name="content">Upstream playlist.</param>
     /// <param name="firstKept">Index of the first segment to keep.</param>
+    /// <param name="droppedDiscontinuities">How many <c>#EXT-X-DISCONTINUITY</c> tags belong to the dropped segments (they must be added to the discontinuity sequence).</param>
     /// <returns><c>true</c> when the playlist must be trimmed.</returns>
-    private static bool TryGetTrimInfo(string content, out int firstKept)
+    private static bool TryGetTrimInfo(string content, out int firstKept, out int droppedDiscontinuities)
     {
         firstKept = 0;
+        droppedDiscontinuities = 0;
         if (content.Contains("#EXT-X-STREAM-INF", StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -1216,6 +1237,7 @@ public class HlsRewriterService
 
         double targetDuration = 6;
         var segments = 0;
+        var discontinuityAt = new List<int>();
         using var reader = new StringReader(content);
         string? line;
         while ((line = reader.ReadLine()) is not null)
@@ -1224,6 +1246,11 @@ public class HlsRewriterService
                 && double.TryParse(line["#EXT-X-TARGETDURATION:".Length..].Trim(), System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             {
                 targetDuration = Math.Clamp(parsed, 1, 30);
+            }
+            else if (line.Trim().Equals("#EXT-X-DISCONTINUITY", StringComparison.OrdinalIgnoreCase))
+            {
+                // La etiqueta pertenece al segmento que viene después.
+                discontinuityAt.Add(segments);
             }
             else if (line.Length > 0 && !line.StartsWith('#'))
             {
@@ -1239,6 +1266,8 @@ public class HlsRewriterService
         }
 
         firstKept = segments - keep;
+        var cut = firstKept;
+        droppedDiscontinuities = discontinuityAt.Count(index => index < cut);
         return true;
     }
 

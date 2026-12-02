@@ -2319,11 +2319,22 @@ public class JellyTunerController : ControllerBase
         var client = UpstreamClientService.RequiresExit(session.ExitCountry) ? Upstream.For(session) : _httpClientFactory.CreateClient("JellyTuner");
         var fetchUrl = HlsRewriterService.UnwrapRedirectUrl(subUrl);
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(12));
         try
         {
-            var content = await client.GetStringAsync(fetchUrl, timeout.Token).ConfigureAwait(false);
+            string content;
+            try
+            {
+                content = await FetchSubPlaylistOnceAsync(client, fetchUrl, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is OperationCanceledException or HttpRequestException { StatusCode: null })
+            {
+                // Medido en producción (Latinus): la sub-lista a veces no respondía en 15 s mientras el origen sí respondía a otros. Una
+                // conexión nueva suele responder al momento; antes se esperaban 12 s y se devolvía 502 sin dejar rastro.
+                RelayMetrics.Count(session.SessionId, "playlist.retryAfterTimeout");
+                PluginLog.Warn($"[SUBPLAYLIST] No respondió a tiempo ({ex.GetType().Name}); se reintenta: {PluginLog.Redact(fetchUrl)}");
+                content = await FetchSubPlaylistOnceAsync(client, fetchUrl, ct).ConfigureAwait(false);
+            }
+
             var rewritten = HlsRewriter.RewritePlaylistContent(content, fetchUrl, session.SessionId, GetProxyBaseUrl(), session);
             Response.Headers["Cache-Control"] = "no-cache, no-store";
             return Content(rewritten, HlsMimeType, Encoding.UTF8);
@@ -2337,6 +2348,13 @@ public class JellyTunerController : ControllerBase
             PluginLog.Error($"[SUBPLAYLIST] Failed {fetchUrl}", ex);
             return StatusCode(502);
         }
+    }
+
+    private static async Task<string> FetchSubPlaylistOnceAsync(HttpClient client, string url, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(6));
+        return await client.GetStringAsync(url, timeout.Token).ConfigureAwait(false);
     }
 
     private async Task<(HttpResponseMessage? Response, IActionResult? ErrorResult)> FetchSegmentResponseAsync(HttpClient client, string fetchUrl, int attempt, CancellationToken ct)
