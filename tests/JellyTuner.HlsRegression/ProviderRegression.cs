@@ -59,6 +59,28 @@ internal static class ProviderRegression
             Check(stream.Url.StartsWith("https://", StringComparison.Ordinal) && !stream.Url.Contains('?', StringComparison.Ordinal) && stream.Token is null, "Tubi: la dirección va sin el token (se abre y redirige a uno nuevo)");
         }
 
+        // ── Canela TV ──
+        var canelaChannels = CanelaProvider.ParseChannels(Fixture("canela-epg.json"), "mx");
+        Check(canelaChannels.Count == 2 && canelaChannels[0].Id == "3052A289-026D-43E2-A4E5-577140AAA872" && canelaChannels[0].Name == "Canela TV" && canelaChannels[0].Country == "MX"
+              && canelaChannels[0].Logo == "https://image-resizer-cloud-cdn.cms.api.canela.tv/image/3052A289-026D-43E2-A4E5-577140AAA872/0-1x1.jpg?width=300",
+            "Canela: canales de la guía con el nombre en español, logo por id y país de la región");
+        var canelaGuide = CanelaProvider.ParseProgrammes(Fixture("canela-epg.json"));
+        Check(canelaGuide.Count == 2 && canelaGuide[0].Title == "Resurrección: Dirilis Ertugrul" && canelaGuide[0].SubTitle == "Amenaza de una Madre" && canelaGuide[0].Description == "Descripción larga."
+              && canelaGuide[1].Title == "Only English" && canelaGuide[1].Description == "Solo corta." && canelaGuide[1].ChannelId == "3052A289-026D-43E2-A4E5-577140AAA881",
+            "Canela: programas con título, episodio y sinopsis; los que terminan antes de empezar se descartan");
+        const string canelaMaster = "https://amg00658-amg00658c104-canelatv-international-7980.playouts.now.amagi.tv/playlist/amg00658-canelamediafast-accionmexicana-canelatvinternational/playlist.m3u8";
+        Check(CanelaProvider.CleanContentUrl(canelaMaster + "?rights_holder_id=amg00658c104&user_id=&app_bundle=~app_bundle~&did=~did~&coppa=0") == canelaMaster + "?rights_holder_id=amg00658c104&user_id=&coppa=0"
+              && CanelaProvider.CleanContentUrl(canelaMaster + "?did=~did~") == canelaMaster && CanelaProvider.CleanContentUrl(canelaMaster) == canelaMaster,
+            "Canela: la lista maestra pierde los marcadores ~...~ que rellena la web y conserva el resto");
+        var canelaSecret = System.Text.Encoding.ASCII.GetBytes("secreto-de-prueba");
+        var canelaToken = CanelaProvider.DeviceToken("dev-1", canelaSecret, DateTimeOffset.FromUnixTimeSeconds(1_800_000_000)).Split('.');
+        static byte[] FromBase64Url(string s) => Convert.FromBase64String(s.Replace('-', '+').Replace('_', '/') + new string('=', (4 - (s.Length % 4)) % 4));
+        var canelaPayload = System.Text.Encoding.UTF8.GetString(FromBase64Url(canelaToken[1]));
+        Check(canelaToken.Length == 3
+              && canelaToken[2] == Convert.ToBase64String(System.Security.Cryptography.HMACSHA256.HashData(canelaSecret, System.Text.Encoding.ASCII.GetBytes(canelaToken[0] + "." + canelaToken[1]))).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+              && canelaPayload == "{\"deviceId\":\"dev-1\",\"aud\":\"playback-auth-service\",\"iat\":1800000000,\"exp\":1800000030}",
+            "Canela: el token del dispositivo es un JWT HS256 de 30 s firmado con el secreto del registro");
+
         // ── Runtime ──
         var runtimeChannels = RuntimeProvider.ParseChannels(Fixture("runtime-search.json"));
         Check(runtimeChannels.Count == 2 && runtimeChannels[0].Id == "3270-3269" && runtimeChannels[0].Name == "Runtime Español", "Runtime: el id junta el del video (reproductor) y el del canal (guía)");
@@ -222,14 +244,14 @@ internal static class ProviderRegression
             Check(tccMatch.TryGetValue("bitMeLatinAmerica.mx", out var bit) && bit.Method == "tvg-id" && tccMatch.TryGetValue("tcc-dsports", out var ds) && ds.Key == "DSports.us", "TCC: bitMe Latin America por id y DSports por nombre");
         }
 
-        Console.WriteLine("PASS: proveedores FAST (Pluto, Plex, Tubi, Runtime) -> canales, guía XMLTV, direcciones internas e importación.");
+        Console.WriteLine("PASS: proveedores FAST (Pluto, Plex, Tubi, Runtime, Canela) -> canales, guía XMLTV, direcciones internas e importación.");
     }
 
     /// <summary>Prueba cada proveedor contra su servicio real: catálogo, dirección de reproducción, lista HLS y guía.</summary>
     internal static async Task LiveCheckAsync()
     {
         using var client = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
-        foreach (IChannelProvider provider in new IChannelProvider[] { new PlutoProvider(), new PlexProvider(), new TubiProvider(), new RuntimeProvider() })
+        foreach (IChannelProvider provider in new IChannelProvider[] { new CanelaProvider(), new PlutoProvider(), new PlexProvider(), new TubiProvider(), new RuntimeProvider() })
         {
             var channels = await provider.ListChannelsAsync(client, CancellationToken.None);
             Check(channels.Count > 0, provider.Name + ": el catálogo no puede venir vacío");

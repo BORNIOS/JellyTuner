@@ -49,13 +49,24 @@ internal static class ProviderHttp
     /// <param name="headers">Cabeceras adicionales, o <c>null</c>.</param>
     /// <param name="cancellationToken">Cancelación.</param>
     /// <returns>El cuerpo de la respuesta.</returns>
-    internal static async Task<string> PostFormAsync(HttpClient client, string url, string form, IReadOnlyDictionary<string, string>? headers, CancellationToken cancellationToken)
+    internal static Task<string> PostFormAsync(HttpClient client, string url, string form, IReadOnlyDictionary<string, string>? headers, CancellationToken cancellationToken)
+        => PostAsync(client, url, form, "application/x-www-form-urlencoded", headers, cancellationToken);
+
+    /// <summary>Envía un cuerpo con POST y devuelve el texto de la respuesta.</summary>
+    /// <param name="client">Cliente por el que se pregunta.</param>
+    /// <param name="url">Dirección.</param>
+    /// <param name="body">Cuerpo ya serializado.</param>
+    /// <param name="mediaType">Tipo del cuerpo (<c>application/json</c>…).</param>
+    /// <param name="headers">Cabeceras adicionales, o <c>null</c>.</param>
+    /// <param name="cancellationToken">Cancelación.</param>
+    /// <returns>El cuerpo de la respuesta.</returns>
+    internal static async Task<string> PostAsync(HttpClient client, string url, string body, string mediaType, IReadOnlyDictionary<string, string>? headers, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(RequestTimeout);
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
         {
-            Content = new StringContent(form, System.Text.Encoding.UTF8, "application/x-www-form-urlencoded")
+            Content = new StringContent(body, System.Text.Encoding.UTF8, mediaType)
         };
         request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
         if (headers is not null)

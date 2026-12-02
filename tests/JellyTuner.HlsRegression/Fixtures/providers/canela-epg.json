@@ -1,0 +1,8 @@
+{"header":{"source":"024-04","code":0,"message":"Success"},"data":[
+{"cid":"3052A289-026D-43E2-A4E5-577140AAA872","cs":"canelatvlatamapp","lon":[{"lang":"en-US","n":"Canela TV (EN)"},{"lang":"es-MX","n":"Canela TV"}],"airing":[
+ {"cid":"3052A289-026D-43E2-A4E5-577140AAA872","dur":51,"ep":[{"id":"canela-tv2","n":"xmltv"}],"pgm":{"epnum":10,"lod":[{"lang":"es-MX","n":"Descripción corta."}],"loepn":[{"lang":"es-MX","n":"Amenaza de una Madre"}],"lold":[{"lang":"es-MX","n":"Descripción larga."}],"lon":[{"lang":"es-MX","n":"Resurrección: Dirilis Ertugrul"}]},"sc_st_dt":"2026-12-01T22:58:01Z","sc_ed_dt":"2026-12-01T23:49:17Z"},
+ {"cid":"3052A289-026D-43E2-A4E5-577140AAA872","pgm":{"lon":[{"lang":"es-MX","n":"Programa roto"}]},"sc_st_dt":"2026-12-02T01:00:00Z","sc_ed_dt":"2026-12-02T00:00:00Z"}]},
+{"cid":"3052A289-026D-43E2-A4E5-577140AAA881","cs":"canelatvlatamapp","lon":[{"lang":"es-MX","n":"Acción Mexicana"}],"airing":[
+ {"pgm":{"lod":[{"lang":"es-MX","n":"Solo corta."}],"lon":[{"lang":"en-US","n":"Only English"}]},"sc_st_dt":"2026-12-01T23:00:00Z","sc_ed_dt":"2026-12-02T00:30:00Z"}]},
+{"cs":"sin-id","lon":[{"lang":"es-MX","n":"Sin id"}]}
+]}
