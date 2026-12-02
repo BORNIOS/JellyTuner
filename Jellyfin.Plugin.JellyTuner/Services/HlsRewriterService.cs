@@ -321,7 +321,14 @@ public class HlsRewriterService
                         // (una sola variante + sus pistas de audio) para que el cliente pida
                         // la pista de audio por su cuenta; esa petición pasa por este mismo relay, así
                         // que también le quita los anuncios.
-                        if (TryBuildReducedMasterForDemuxedTracks(originalMaster, originalMasterUrl, mediaUrl, out var reducedMaster))
+                        // FAST con varias calidades: el reproductor arranca en la ligera (la elegida, ≤ ~2.8 Mbps) y sube solo a 720p/1080p
+                        // con su ABR, sin transcodificar. Antes se colapsaba a esa sola variante y un canal 720p se veía siempre en 480p.
+                        if (session.ChannelType == ChannelEntry.FastType && TryBuildAdaptiveMaster(originalMaster, originalMasterUrl, mediaUrl, out var adaptiveMaster))
+                        {
+                            playlistForClient = adaptiveMaster;
+                            demuxedMasterUrl = originalMasterUrl;
+                        }
+                        else if (TryBuildReducedMasterForDemuxedTracks(originalMaster, originalMasterUrl, mediaUrl, out var reducedMaster))
                         {
                             playlistForClient = reducedMaster;
 
@@ -551,6 +558,91 @@ public class HlsRewriterService
         }
 
         return new Uri(new Uri(playlistUrl), chosen).ToString();
+    }
+
+    /// <summary>
+    /// Master con las calidades de hasta 1080p: primero la de arranque (para que el reproductor empiece rápido) y después las demás de
+    /// menor a mayor, para que su ABR suba cuando el ancho de banda alcance. Nunca 4K. Conserva las pistas de audio que usan.
+    /// </summary>
+    /// <param name="originalMaster">Master del proveedor.</param>
+    /// <param name="masterBaseUrl">URL del master (para resolver las variantes).</param>
+    /// <param name="startupVariantUrl">Variante de arranque (absoluta), la que eligió <see cref="SelectBestVariantForRelay"/>.</param>
+    /// <param name="adaptiveMaster">Master resultante, con URLs absolutas.</param>
+    /// <returns><c>true</c> si quedan al menos dos calidades.</returns>
+    internal static bool TryBuildAdaptiveMaster(string originalMaster, string masterBaseUrl, string startupVariantUrl, out string adaptiveMaster)
+    {
+        const long MaxBandwidthWithoutResolution = 8_000_000;
+        adaptiveMaster = string.Empty;
+        var variants = new List<(string Header, string Url, long Bandwidth)>();
+        string? pendingHeader = null;
+        foreach (var raw in originalMaster.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith("#EXT-X-STREAM-INF", StringComparison.OrdinalIgnoreCase))
+            {
+                pendingHeader = line;
+                continue;
+            }
+
+            if (pendingHeader is null || line.Length == 0 || line[0] == '#')
+            {
+                continue;
+            }
+
+            var attributes = ParseTagAttributes(pendingHeader);
+            var resolution = attributes.FirstOrDefault(a => a.Key.Equals("RESOLUTION", StringComparison.OrdinalIgnoreCase)).Value;
+            var height = resolution?.Split('x', 'X') is [_, var h] && int.TryParse(h, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : (int?)null;
+            var bandwidth = TryParseBandwidthValue(pendingHeader);
+            if (height is null ? bandwidth <= MaxBandwidthWithoutResolution : height <= 1080)
+            {
+                variants.Add((pendingHeader, ResolveUri(line, masterBaseUrl), bandwidth));
+            }
+
+            pendingHeader = null;
+        }
+
+        var startup = variants.FindIndex(v => string.Equals(v.Url, startupVariantUrl, StringComparison.Ordinal));
+        if (startup < 0 || variants.Select(static v => v.Url).Distinct(StringComparer.Ordinal).Count() < 2)
+        {
+            return false;
+        }
+
+        var ordered = new[] { variants[startup] }
+            .Concat(variants.Where((_, i) => i != startup).OrderBy(static v => v.Bandwidth))
+            .DistinctBy(static v => v.Url, StringComparer.Ordinal)
+            .ToList();
+        var audioGroups = ordered
+            .Select(v => ParseTagAttributes(v.Header).FirstOrDefault(a => a.Key.Equals("AUDIO", StringComparison.OrdinalIgnoreCase)).Value)
+            .Where(static g => !string.IsNullOrEmpty(g))
+            .ToHashSet(StringComparer.Ordinal);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("#EXTM3U");
+        foreach (var line in originalMaster.Split('\n').Select(static l => l.Trim()))
+        {
+            if (line.StartsWith("#EXT-X-VERSION", StringComparison.OrdinalIgnoreCase) || line.StartsWith("#EXT-X-INDEPENDENT-SEGMENTS", StringComparison.OrdinalIgnoreCase))
+            {
+                sb.AppendLine(line);
+            }
+            else if (line.StartsWith("#EXT-X-MEDIA:", StringComparison.OrdinalIgnoreCase))
+            {
+                var media = ParseTagAttributes(line);
+                var isAudio = media.Any(a => a.Key.Equals("TYPE", StringComparison.OrdinalIgnoreCase) && a.Value.Equals("AUDIO", StringComparison.OrdinalIgnoreCase));
+                if (isAudio && audioGroups.Contains(media.FirstOrDefault(a => a.Key.Equals("GROUP-ID", StringComparison.OrdinalIgnoreCase)).Value ?? string.Empty))
+                {
+                    sb.AppendLine(line);
+                }
+            }
+        }
+
+        foreach (var (header, url, _) in ordered)
+        {
+            sb.AppendLine(header);
+            sb.AppendLine(url);
+        }
+
+        adaptiveMaster = sb.ToString();
+        return true;
     }
 
     /// <summary>

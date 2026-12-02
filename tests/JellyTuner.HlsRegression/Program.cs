@@ -18,6 +18,7 @@ EnrichmentCacheRegression.Run();
 StalkerRegression.Run();
 XtreamRegression.Run();
 await SegmentStallRegression.RunAsync();
+AdaptiveMasterRegression.Run();
 if (Array.IndexOf(args, "--stb") is var stb and >= 0 && args.Length > stb + 2) { await StalkerRegression.LiveAsync(args[stb + 1], args[stb + 2], args.Length > stb + 3 ? args[stb + 3] : "mex"); return; }
 if (args.Contains("--live")) { await AutoGuideLiveCheck.RunAsync(); await ProviderRegression.LiveCheckAsync(); }
 
