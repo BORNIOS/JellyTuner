@@ -3,34 +3,28 @@
 # Used by the Jellyfin Plugin Repository system.
 # See: https://jellyfin.org/docs/general/server/plugins/
 
-name: "JellyTV"
-guid: "f8a3c1d7-9b2e-4a5f-8c6d-3e1b7f4a2d9c"
+name: "JellyTuner"
+guid: "30860c8b-4b3c-4103-8973-09466237c8f0"
 description: >
-  Jellyfin Live TV plugin that exposes individual IPTV channels (Directo, FAST
-  and Tokenizado) with automatic token renewal, backup sources, an automatic EPG
-  guide, no transcoding and no M3U tuner.
+  Jellyfin Live TV plugin that exposes individual IPTV channels (Direct, FAST,
+  Extracted, Xtream Codes and STBEmu) with automatic token renewal, backup sources,
+  an automatic EPG guide, no transcoding and no M3U tuner. Successor of JellyTV.
 
 overview: >
-  "JellyTV expone tus canales IPTV como un proveedor nativo de Live TV. Los canales
-  Directo se entregan tal cual; los FAST y Tokenizados pasan por un relay que
-  reescribe el HLS y mantiene el token fresco (por sesión o efímero). Cada canal
-  puede tener fuentes de respaldo, y la guía EPG se completa sola a partir de
-  iptv-org. Sin transcodificación."
+  "JellyTuner expone tus canales IPTV como un proveedor nativo de Live TV. Los canales
+  Directo se entregan tal cual; los FAST, Extraídos, Xtream Codes y STBEmu pasan por un
+  relay que reescribe el flujo y mantiene vigente el token de cada proveedor. Cada canal
+  puede tener fuentes de respaldo, y la guía EPG se completa sola a partir de iptv-org.
+  Sin transcodificación. Sucesor de JellyTV."
 
 category: "LiveTV"
 owner: ".:BORNIOS:."
-imageUrl: "https://raw.githubusercontent.com/BORNIOS/JellyTV/main/Jellyfin.Plugin.JellyTV/Resources/logo.png"
+imageUrl: "https://raw.githubusercontent.com/BORNIOS/JellyTuner/main/Jellyfin.Plugin.JellyTuner/Resources/logo.png"
 
 versions:
-  - version: "1.0.0.0"
-    changelog: "Primera versión estable. Live TV nativo con canales Directo, FAST y Tokenizado; fuentes de respaldo por canal con salud individual; renovación automática de tokens (de sesión y efímeros); playlist M3U y guía XMLTV para clientes externos; identidad de canal con iptv-org y guía EPG automática; enriquecimiento TMDB opcional; panel de administración con búsqueda y orden; almacenamiento en PostgreSQL o JSON. Requiere Jellyfin 12.1 o superior."
+  - version: "2.0.0.0"
+    changelog: "ES: JellyTV pasa a llamarse JellyTuner (ya existía una app llamada JellyTV). Para Jellyfin es un plugin nuevo: instálalo, pulsa Importar desde JellyTV en Resumen (trae canales, respaldos, proxies, guías y ajustes) y después desinstala JellyTV. Novedades: cuentas Xtream Codes y portales STBEmu en el Catálogo con importación por categoría; un canal Xtream ocupa una sola conexión de la cuenta aunque lo vean varios clientes, y la verificación de salud nunca gasta la última conexión libre; nuevo proveedor Canela TV (canales, guía y logos, catálogo de México/LatAm o EE. UU. según la IP) y The Roku Channel (solo los canales sin DRM, guía de 8 días); todos los proveedores usan la IP del servidor o un proxy del país que elijas; calidad adaptativa sin transcodificar en canales FAST: abre rápido en una calidad ligera, sube a 720p o 1080p (nunca 4K) y baja si la red se pone lenta; un segmento o una lista que se cuelga se reintenta en vez de cortar el canal, y las tandas de anuncios ya no congelan la imagen; tipos de canal propios (Directo, FAST, Extraído, Xtream Codes, STBEmu); un canal que se llama exactamente igual que un canal de tus guías de proveedor se reconoce solo, y el país evita tomar la guía de otro país; el panel en inglés queda completo, incluidos los mensajes de progreso y de error del servidor, y las tareas programadas siguen el idioma del servidor; encender o apagar un canal se refleja al instante en Live TV. Requiere Jellyfin 12.1 o superior.\nEN: JellyTV is now JellyTuner (an app called JellyTV already existed). To Jellyfin it is a new plugin: install it, press Import from JellyTV in Overview (it brings channels, backups, proxies, guides and settings) and then uninstall JellyTV. New: Xtream Codes accounts and STBEmu portals in the Catalog with per-category import; an Xtream channel uses a single connection of the account however many clients watch it, and the health check never spends the last free connection; new Canela TV provider (channels, guide and logos, Mexico/LatAm or US catalog depending on the IP) and The Roku Channel (only channels without DRM, 8-day guide); every provider uses the server's IP or a proxy in the country you pick; adaptive quality without transcoding on FAST channels: it opens fast at a light quality, climbs to 720p or 1080p (never 4K) and drops if the network slows down; a segment or playlist that hangs is retried instead of cutting the channel, and ad breaks no longer freeze the picture; dedicated channel types (Direct, FAST, Extracted, Xtream Codes, STBEmu); a channel named exactly like one in your provider guides is recognised on its own, and its country keeps it from taking another country's guide; the English panel is now complete, including the server's progress and error messages, and scheduled tasks follow the server's language; turning a channel on or off shows up in Live TV instantly. Requires Jellyfin 12.1 or later."
     targetAbi: "12.1.0.0"
     sourceUrl: ""
     checksum: ""
-    timestamp: "2026-11-11T00:00:00Z"
-  - version: "1.1.0.0"
-    changelog: "Catálogo de proveedores FAST: importa canales de Pluto TV, Plex, Tubi y Runtime directo de su API, con logo, categoría (Movies, Series, Kids, News, Sports, Music, General) y guía; si ya tienes el canal, se añade como fuente de respaldo en vez de duplicarse; salida por proxy de otro país para los catálogos con geobloqueo. Salud de canales: los canales del catálogo se comprueban resolviendo su URL, los apagados también se revisan y un canal apagado que está vivo se enciende solo; un canal sin resultado ya no se marca como muerto. Guías locales como candidatos de identidad y resumen con barras de progreso. Panel en español e inglés según el idioma del usuario. Correcciones: ventana DVR desmesurada y continuidad del relay FAST. Requiere Jellyfin 12.1 o superior."
-    targetAbi: "12.1.0.0"
-    sourceUrl: ""
-    checksum: ""
-    timestamp: "2026-11-12T00:00:00Z"
+    timestamp: "2026-11-24T00:00:00Z"

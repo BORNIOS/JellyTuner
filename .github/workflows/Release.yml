@@ -53,34 +53,36 @@ jobs:
           sed -i "s#<FileVersion>[^<]*</FileVersion>#<FileVersion>${{ steps.version.outputs.full }}</FileVersion>#" Directory.Build.props
 
       - name: Restore
-        run: dotnet restore Jellyfin.Plugin.JellyTV.sln
+        run: dotnet restore Jellyfin.Plugin.JellyTuner.sln
 
       - name: Build (Release)
-        run: dotnet build Jellyfin.Plugin.JellyTV.sln -c Release --no-restore
+        run: dotnet build Jellyfin.Plugin.JellyTuner.sln -c Release --no-restore
 
       - name: Publicar plugin
-        run: dotnet publish Jellyfin.Plugin.JellyTV/Jellyfin.Plugin.JellyTV.csproj -c Release --no-build -o publish
+        run: dotnet publish Jellyfin.Plugin.JellyTuner/Jellyfin.Plugin.JellyTuner.csproj -c Release --no-build -o publish
 
       - name: Empaquetar ZIP + checksum
         id: package
         run: |
           cd publish
-          zip -r "../Jellyfin.Plugin.JellyTV-${{ steps.version.outputs.full }}.zip" Jellyfin.Plugin.JellyTV.dll
+          zip -r "../Jellyfin.Plugin.JellyTuner-${{ steps.version.outputs.full }}.zip" Jellyfin.Plugin.JellyTuner.dll
           cd ..
           # Jellyfin valida el checksum con MD5 (InstallationManager.PerformPackageInstallation).
-          CHECKSUM=$(md5sum "Jellyfin.Plugin.JellyTV-${{ steps.version.outputs.full }}.zip" | awk '{print $1}')
+          CHECKSUM=$(md5sum "Jellyfin.Plugin.JellyTuner-${{ steps.version.outputs.full }}.zip" | awk '{print $1}')
           echo "checksum=$CHECKSUM" >> "$GITHUB_OUTPUT"
 
       - name: Actualizar manifest.json (repo)
         run: |
           VERSION="${{ steps.version.outputs.full }}"
-          ZIP="Jellyfin.Plugin.JellyTV-${VERSION}.zip"
+          ZIP="Jellyfin.Plugin.JellyTuner-${VERSION}.zip"
           URL="https://github.com/${{ github.repository }}/releases/download/v${{ github.event.inputs.release_version }}/${ZIP}"
           CHECKSUM="${{ steps.package.outputs.checksum }}"
           TS=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           CHANGELOG="${{ github.event.inputs.changelog }}"
-          jq --arg v "$VERSION" --arg url "$URL" --arg sum "$CHECKSUM" --arg ts "$TS" --arg changelog "$CHANGELOG" \
-            '.[0].versions = (([.[0].versions[] | select(.version != $v)]) + [{version: $v, changelog: $changelog, targetAbi: "12.1.0.0", sourceUrl: $url, checksum: $sum, timestamp: $ts}])' \
+          # El manifest lista JellyTuner y el JellyTV anterior: la versión se agrega al plugin cuyo GUID está en build.yaml.
+          GUID=$(grep -m1 '^guid:' build.yaml | cut -d'"' -f2)
+          jq --arg guid "$GUID" --arg v "$VERSION" --arg url "$URL" --arg sum "$CHECKSUM" --arg ts "$TS" --arg changelog "$CHANGELOG" \
+            'map(if .guid == $guid then .versions = (([.versions[] | select(.version != $v)]) + [{version: $v, changelog: $changelog, targetAbi: "12.1.0.0", sourceUrl: $url, checksum: $sum, timestamp: $ts}]) else . end)' \
             manifest.json > manifest.tmp.json && mv manifest.tmp.json manifest.json
           cp manifest.json publish/manifest.json
 
@@ -103,9 +105,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.event.inputs.release_version }}
-          name: JellyTV ${{ github.event.inputs.release_version }}
+          name: JellyTuner ${{ github.event.inputs.release_version }}
           body_path: release-notes.md
           prerelease: ${{ github.event.inputs.prerelease }}
           files: |
-            Jellyfin.Plugin.JellyTV-${{ steps.version.outputs.full }}.zip
+            Jellyfin.Plugin.JellyTuner-${{ steps.version.outputs.full }}.zip
             publish/manifest.json

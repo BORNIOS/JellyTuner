@@ -1,15 +1,15 @@
-# Esquema de datos de JellyTV
+# Esquema de datos de JellyTuner
 
-JellyTV guarda su estado en uno de dos motores, elegible en **Ajustes → Almacenamiento**:
+JellyTuner guarda su estado en uno de dos motores, elegible en **Ajustes → Almacenamiento**:
 
 | Modo | Destino |
 |---|---|
 | **Auto** | PostgreSQL privado si el plugin *PostgreSQL Database Provider* expone `IPluginSchemaHost`; si no, archivos JSON |
-| **PostgreSQL** | Solo el esquema privado `jellytv_<guid>`; si falla, cae a JSON |
+| **PostgreSQL** | Solo el esquema privado `jellytuner_<guid>`; si falla, cae a JSON |
 | **Json** | Solo archivos locales |
 
-El esquema privado se llama `jellytv_` + el GUID del plugin sin guiones
-(`jellytv_f8a3c1d79b2e4a5f8c6d3e1b7f4a2d9c`). Cumple la validación del proveedor
+El esquema privado se llama `jellytuner_` + el GUID del plugin sin guiones
+(`jellytuner_30860c8b4b3c4103897309466237c8f0`). Cumple la validación del proveedor
 (`^[a-z][a-z0-9_]{0,62}$` con sufijo `_[0-9a-f]{32}`), está registrado a nombre del plugin y
 **nunca** toca `public` ni el esquema de Jellyfin.
 
@@ -41,7 +41,7 @@ el historial, aunque el usuario cambie el nombre o las URLs.
 | `sort_order` | `int` | Orden estable del M3U |
 | `created_at`, `updated_at` | `timestamptz` | Auditoría |
 
-Índices: `ix_jellytv_channel_tvg` sobre `lower(tvg_id)` (mapeo EPG), `ix_jellytv_channel_enabled`.
+Índices: `ix_jellytuner_channel_tvg` sobre `lower(tvg_id)` (mapeo EPG), `ix_jellytuner_channel_enabled`.
 
 ### `channel_source` — los respaldos del canal
 Cada canal tiene **n fuentes ordenadas**; `priority = 0` es la principal y el resto son respaldos.
@@ -57,7 +57,7 @@ La relación es `ON DELETE CASCADE`, así que borrar un canal borra su árbol.
 | `session_token` | `bool` | Token válido toda la sesión |
 | `is_enabled` | `bool` | Una fuente deshabilitada no entra al failover |
 
-Índices: `ix_jellytv_source_channel (channel_id, priority)` — devuelve los respaldos de un canal ya
+Índices: `ix_jellytuner_source_channel (channel_id, priority)` — devuelve los respaldos de un canal ya
 ordenados, sin sort en memoria.
 
 ### `source_status` — el estado que hace rápido el switch
@@ -71,7 +71,7 @@ configuración no se reescribe. Una fila por fuente.
 | `last_error`, `last_checked_at` | Última evidencia |
 | `consecutive_failures`, `next_check_at` | Backoff: reintentos más espaciados para no martirizar el upstream |
 
-Índice `ix_jellytv_status_alive (is_alive, next_check_at)` — responde “qué toca comprobar ahora”.
+Índice `ix_jellytuner_status_alive (is_alive, next_check_at)` — responde “qué toca comprobar ahora”.
 
 ### `channel_active_source` — puntero de failover
 Una fila por canal con la fuente **en uso**. Es lo que hace que el cambio sea instantáneo y
@@ -136,7 +136,7 @@ Una fila por versión aplicada (`1`, `2`). Las migraciones viven en el plugin y 
 3. **Health check**: recorre el catálogo, actualiza `IsAlive` en memoria y persiste **un solo**
    lote (`health_event` + `source_status`). Si la fuente activa murió, mueve el puntero y lo registra
    como `switched`.
-4. **Fallo al abrir** (`/JellyTV/stream`): si una fuente no abre, se marca `IsAlive = false`, se
+4. **Fallo al abrir** (`/JellyTuner/stream`): si una fuente no abre, se marca `IsAlive = false`, se
    mueve el puntero (`open-failure`) y se persiste; la siguiente petición ya arranca por el respaldo.
 5. **Reinicio**: el puntero sobrevive, así que no se reintenta primero una fuente que ya estaba caída.
 
@@ -146,9 +146,9 @@ Una fila por versión aplicada (`1`, `2`). Las migraciones viven en el plugin y 
 
 **En el XML de configuración de Jellyfin, no en la base de datos.**
 
-`plugins/configurations/Jellyfin.Plugin.JellyTV.xml` es el estándar de Jellyfin
+`plugins/configurations/Jellyfin.Plugin.JellyTuner.xml` es el estándar de Jellyfin
 (`BasePlugin<TConfiguration>`), está protegido por los permisos del directorio de datos y es el
-único sitio del que el plugin lee secretos. El esquema `jellytv_*` (y la copia JSON) solo guardan
+único sitio del que el plugin lee secretos. El esquema `jellytuner_*` (y la copia JSON) solo guardan
 datos operativos: canales, fuentes, salud, EPG y, cuando se cablee, resultados de TMDB.
 
 Motivos para no moverla a PostgreSQL:
@@ -167,7 +167,7 @@ Sin PostgreSQL, el mismo modelo se guarda en archivos dentro de la carpeta de da
 | Tabla | Archivo |
 |---|---|
 | `channel` + `channel_source` | `channels.json` (fuentes anidadas y ordenadas) |
-| `jellytv_proxy` | `proxies.json` |
+| `jellytuner_proxy` | `proxies.json` |
 | `epg_source_state` (config) | `epg-sources.json` |
 | `health_event` | `health.json` (últimos 5 000 eventos) |
 | `channel_active_source` | `active-sources.json` |
@@ -182,7 +182,7 @@ JSON a medias.
 
 ## 5. Migración v1 → v2
 
-La v1 guardaba cada canal como un `jsonb` completo (`jellytv_channel`, `jellytv_epg_source`). Al
+La v1 guardaba cada canal como un `jsonb` completo (`jellytuner_channel`, `jellytuner_epg_source`). Al
 arrancar con v2, si `channel` está vacía y las tablas v1 tienen filas, el plugin:
 
 1. Lee los payloads antiguos y los reescribe en el modelo normalizado.

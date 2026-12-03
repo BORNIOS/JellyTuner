@@ -27,16 +27,16 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Restore
-        run: dotnet restore Jellyfin.Plugin.JellyTV.sln
+        run: dotnet restore Jellyfin.Plugin.JellyTuner.sln
 
       - name: Build (Release)
-        run: dotnet build Jellyfin.Plugin.JellyTV.sln -c Release --no-restore
+        run: dotnet build Jellyfin.Plugin.JellyTuner.sln -c Release --no-restore
 
       - name: Publish
-        run: dotnet publish Jellyfin.Plugin.JellyTV/Jellyfin.Plugin.JellyTV.csproj -c Release --no-restore -o artifacts
+        run: dotnet publish Jellyfin.Plugin.JellyTuner/Jellyfin.Plugin.JellyTuner.csproj -c Release --no-restore -o artifacts
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Jellyfin.Plugin.JellyTV
+          name: Jellyfin.Plugin.JellyTuner
           path: artifacts/
