@@ -48,9 +48,9 @@ internal sealed class XtreamProvider : ICategorizedProvider
     public string Name => string.IsNullOrWhiteSpace(Account.Name) ? "Xtream " + new Uri(BaseUrl).Host : Account.Name;
 
     /// <summary>Id de proveedor de una cuenta (lo guardan los canales importados en <c>jtv-provider://xc-…</c>).</summary>
-    /// <param name="accountId">Id de la cuenta.</param>
+    /// <param name="xtreamId">Id corto de la cuenta (no es una credencial).</param>
     /// <returns>El id de proveedor.</returns>
-    internal static string ProviderId(string accountId) => "xc-" + accountId.ToLowerInvariant();
+    internal static string ProviderId(string xtreamId) => "xc-" + xtreamId.ToLowerInvariant();
 
     /// <summary>Raíz del servidor a partir de lo que pegue el administrador (una URL base, o un enlace <c>get.php</c>/<c>player_api.php</c>).</summary>
     /// <param name="url">Dirección o enlace.</param>

@@ -20,6 +20,23 @@ internal static class XtreamRegression
         var provider = new XtreamProvider(new XtreamAccount { Url = "http://host:8080", Username = "ju an", Password = "p/s" });
         var stream = provider.ResolveStreamAsync("2157650", null!, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
         Check(stream.Url == "http://host:8080/live/ju%20an/p%2Fs/2157650.m3u8", "la URL de reproducción es /live/usuario/clave/id.m3u8 con el usuario y la clave escapados: " + stream.Url);
+        // El registro nunca muestra usuario ni clave de Xtream (van en la ruta, no en la query).
+        foreach (var (raw, keep) in new[]
+        {
+            ("http://23.153.217.158:8080/34wedu78me34we23/95wame27puce82/24844", "/24844"),
+            ("http://host:8080/live/juan/secreto/2157650.m3u8", "/2157650.m3u8"),
+            ("Non-success HTTP 404 while resolving http://host/juan/secreto/77.ts?x=1", "/77.ts?x=1"),
+            ("http://host/timeshift/juan/secreto/60/2026-12-02:10-00/77.ts", "/60/"),
+        })
+        {
+            var redacted = Jellyfin.Plugin.JellyTuner.PluginLog.Redact(raw);
+            Check(!redacted.Contains("secreto", StringComparison.Ordinal) && !redacted.Contains("95wame27puce82", StringComparison.Ordinal) && redacted.Contains(keep, StringComparison.Ordinal), "el log tapa las credenciales Xtream de la ruta: " + redacted);
+        }
+
+        // Una ruta más profunda o sin id numérico al final no se toca. Una de CDN con la misma forma que /usuario/clave/id.ts se tapa:
+        // no se distingue de Xtream, y es preferible perder dos segmentos del registro que filtrar una clave.
+        Check(Jellyfin.Plugin.JellyTuner.PluginLog.Redact("https://cdn.example/hls/v1/live_720/00123.ts") == "https://cdn.example/hls/v1/live_720/00123.ts", "una URL de CDN más profunda no se tapa");
+        Check(Jellyfin.Plugin.JellyTuner.PluginLog.Redact("https://cdn.example/hls/live_720/index.m3u8") == "https://cdn.example/hls/live_720/index.m3u8", "una lista de CDN no se tapa");
         Check((ICategorizedProvider)provider is not IContinuousTsProvider, "Xtream se sirve por el relay HLS (el .ts corta en cada ventana de token)");
 
         // El chequeo de salud no se lleva la última conexión libre (ni prueba con la cuenta llena, donde el 403 no dice nada del canal).

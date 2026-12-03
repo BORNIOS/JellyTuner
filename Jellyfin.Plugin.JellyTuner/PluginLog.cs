@@ -23,6 +23,11 @@ public static class PluginLog
         @"(?i)(https?://)([^/\s:@]+):([^/\s@]+)@",
         RegexOptions.Compiled);
 
+    // Xtream lleva usuario y clave en la ruta: /live|movie|series|timeshift/usuario/clave/… o la forma corta /usuario/clave/{id}.
+    private static readonly Regex XtreamPath = new(
+        @"(?i)(https?://[^/\s]+/(?:(?:live|movie|series|timeshift)/(?=[^/\s?#]+/[^/\s?#]+/)|(?=[^/\s?#]+/[^/\s?#]+/\d+(?:\.(?:ts|m3u8))?(?:[?#\s""']|$))))[^/\s?#]+/[^/\s?#]+/",
+        RegexOptions.Compiled);
+
     // Base directory — updated by SetLogDirectory
     private static string _logDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -54,7 +59,7 @@ public static class PluginLog
         }
 
         // Sin saltos de línea: un valor externo (URL de una página, cabecera) no puede fabricar entradas falsas en el registro.
-        var redacted = UserInfo.Replace(value, "$1***:***@");
+        var redacted = XtreamPath.Replace(UserInfo.Replace(value, "$1***:***@"), "$1***/***/");
         // string.Replace(string, string) compara de forma ordinal; es la forma de eliminar saltos de línea que CodeQL reconoce como saneamiento.
 #pragma warning disable CA1307
         return SensitiveQuery.Replace(redacted, "$1***")

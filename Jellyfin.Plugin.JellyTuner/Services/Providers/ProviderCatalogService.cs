@@ -72,12 +72,12 @@ internal sealed class ProviderCatalogService
     internal void ForgetPortal(string portalId) => Forget(_portals, portalId, StalkerProvider.ProviderId(portalId), static p => p.Dispose());
 
     /// <summary>Olvida el catálogo recordado de una cuenta Xtream (al borrarla o editarla).</summary>
-    /// <param name="accountId">Id de la cuenta.</param>
-    internal void ForgetXtream(string accountId) => Forget(_xtream, accountId, XtreamProvider.ProviderId(accountId), static _ => { });
+    /// <param name="xtreamId">Id corto de la cuenta (no es una credencial).</param>
+    internal void ForgetXtream(string xtreamId) => Forget(_xtream, xtreamId, XtreamProvider.ProviderId(xtreamId), static _ => { });
 
-    private void Forget<T>(ConcurrentDictionary<string, T> instances, string accountId, string providerId, Action<T> dispose)
+    private void Forget<T>(ConcurrentDictionary<string, T> instances, string instanceKey, string providerId, Action<T> dispose)
     {
-        if (instances.TryRemove(accountId, out var old))
+        if (instances.TryRemove(instanceKey, out var old))
         {
             dispose(old);
         }
